@@ -16,27 +16,55 @@ export default function CustomerForm() {
   const [carregando, setCarregando] = useState(isEdicao)
   const [salvando, setSalvando] = useState(false)
 
-  // Se for edição (/customers/:id/edit), busca os dados atuais no Supabase
+  // Busca os dados do cliente no Supabase para edição
   useEffect(() => {
     if (!isEdicao) return
 
+    let ativo = true
+
     async function carregarCliente() {
       setCarregando(true)
-      const { data, error } = await supabase
-        .from('customers')
-        .select('id, name, phone, notes')
-        .eq('id', Number(id))
-        .single()
 
-      if (!error && data) {
-        setNome(data.name || '')
-        setTelefone(data.phone || '')
-        setObservacoes(data.notes || '')
+      try {
+        const {
+          data: { user },
+          error: userError,
+        } = await supabase.auth.getUser()
+
+        if (userError || !user) {
+          throw new Error('Usuário não autenticado.')
+        }
+
+        const { data, error } = await supabase
+          .from('customers')
+          .select('id, name, phone, notes')
+          .eq('id', id)
+          .eq('owner_id', user.id)
+          .single()
+
+        if (error) throw error
+
+        if (ativo) {
+          setNome(data.name || '')
+          setTelefone(data.phone || '')
+          setObservacoes(data.notes || '')
+        }
+      } catch (err) {
+        console.error('Erro ao carregar cliente:', err)
+
+        if (ativo) {
+          setErroGeral(err?.message || 'Não foi possível carregar o cliente.')
+        }
+      } finally {
+        if (ativo) setCarregando(false)
       }
-      setCarregando(false)
     }
 
     carregarCliente()
+
+    return () => {
+      ativo = false
+    }
   }, [id, isEdicao])
 
   async function handleSalvar(e) {
@@ -61,39 +89,43 @@ export default function CustomerForm() {
         throw new Error('Usuário não autenticado.')
       }
 
+      const dadosCliente = {
+        name: nome.trim(),
+        phone: telefone.trim() || null,
+        notes: observacoes.trim() || null,
+      }
+
       if (isEdicao) {
-        // Atualiza no Supabase
-        const { error } = await supabase
+        // Atualiza o cliente diretamente no Supabase
+        const { data, error } = await supabase
           .from('customers')
-          .update({
-            name: nome.trim(),
-            phone: telefone.trim() || null,
-            notes: observacoes.trim() || null,
-          })
-          .eq('id', Number(id))
+          .update(dadosCliente)
+          .eq('id', id)
           .eq('owner_id', user.id)
-
-        if (error) throw error
-
-        navigate(`/customers/${id}`)
-      } else {
-        // Insere novo cliente no Supabase e retorna o registro criado (com o id real do banco)
-        const { data: novoCliente, error } = await supabase
-          .from('customers')
-          .insert([
-            {
-              owner_id: user.id,
-              name: nome.trim(),
-              phone: telefone.trim() || null,
-              notes: observacoes.trim() || null,
-            },
-          ])
-          .select()
+          .select('id')
           .single()
 
         if (error) throw error
 
-        navigate(`/customers/${novoCliente.id}`)
+        if (!data) {
+          throw new Error('Cliente não encontrado ou sem permissão para editar.')
+        }
+
+        navigate(`/customers/${data.id}`)
+      } else {
+        // Cadastra um novo cliente diretamente no Supabase
+        const { data, error } = await supabase
+          .from('customers')
+          .insert({
+            ...dadosCliente,
+            owner_id: user.id,
+          })
+          .select('id')
+          .single()
+
+        if (error) throw error
+
+        navigate(`/customers/${data.id}`)
       }
     } catch (err) {
       console.error('Erro ao salvar cliente:', err)
@@ -125,6 +157,7 @@ export default function CustomerForm() {
         <h1 className="text-[28px] font-extrabold leading-tight tracking-tight text-slate-900">
           {isEdicao ? 'Editar cliente' : 'Novo cliente'}
         </h1>
+
         <p className="mt-1 mb-7 text-sm text-slate-500">
           {isEdicao
             ? 'Atualize os dados cadastrais do seu cliente.'
@@ -151,6 +184,7 @@ export default function CustomerForm() {
           >
             Nome completo <span className="text-red-500">*</span>
           </label>
+
           <input
             id="name"
             type="text"
@@ -169,6 +203,7 @@ export default function CustomerForm() {
                 : 'border-slate-300 focus:border-blue-600'
             }`}
           />
+
           {erroNome && (
             <p id="erro-nome" role="alert" className="mt-1 text-sm text-red-500">
               {erroNome}
@@ -183,6 +218,7 @@ export default function CustomerForm() {
             Telefone/WhatsApp
             <span className="font-medium text-slate-500"> (opcional)</span>
           </label>
+
           <input
             id="phone"
             type="tel"
@@ -201,6 +237,7 @@ export default function CustomerForm() {
             Observações
             <span className="font-medium text-slate-500"> (opcional)</span>
           </label>
+
           <textarea
             id="notes"
             rows={4}
@@ -217,11 +254,13 @@ export default function CustomerForm() {
             disabled={carregando || salvando}
             className="mt-5 h-[52px] w-full cursor-pointer rounded-xl bg-blue-600 text-base font-bold text-white transition-colors hover:bg-blue-700 active:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {salvando
-              ? 'SALVANDO...'
-              : isEdicao
-                ? 'SALVAR ALTERAÇÕES'
-                : 'SALVAR CLIENTE'}
+            {carregando
+              ? 'CARREGANDO...'
+              : salvando
+                ? 'SALVANDO...'
+                : isEdicao
+                  ? 'SALVAR ALTERAÇÕES'
+                  : 'SALVAR CLIENTE'}
           </button>
 
           {/* Botão de cancelar */}

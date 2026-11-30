@@ -1,7 +1,8 @@
-import { useState } from 'react'
+
+import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Search } from 'lucide-react'
-import { useAppData } from '../contexts/useAppData'
+import { supabase } from '../lib/supabase'
 
 const FILTROS = [
   { id: 'todos', label: 'Todos' },
@@ -13,23 +14,110 @@ const FILTROS = [
 export default function Customers() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const initialStatus = searchParams.get('status') || 'todos'
 
-  const { customers } = useAppData()
+  const [customers, setCustomers] = useState([])
+  const [loading, setLoading] = useState(true)
   const [busca, setBusca] = useState('')
-  const [filtro, setFiltro] = useState(initialStatus)
+  const [filtro, setFiltro] = useState(
+    searchParams.get('status') || 'todos'
+  )
+
+  useEffect(() => {
+    async function carregarClientes() {
+      setLoading(true)
+
+      try {
+        const {
+          data: { user },
+          error: userError,
+        } = await supabase.auth.getUser()
+
+        if (userError) throw userError
+        if (!user) throw new Error('Usuário não autenticado.')
+
+        const { data: clientes, error: customerError } = await supabase
+          .from('customers')
+          .select('*')
+          .eq('owner_id', user.id)
+          .order('name')
+
+        if (customerError) throw customerError
+
+        const { data: transacoes, error: txError } = await supabase
+          .from('transactions')
+          .select('*')
+          .eq('owner_id', user.id)
+          .eq('status', 'active')
+
+        if (txError) throw txError
+
+        const lista = (clientes || []).map((cliente) => {
+          const lancamentos = (transacoes || []).filter(
+            (t) => t.customer_id === cliente.id
+          )
+
+          const saldoCentavos = lancamentos.reduce((acc, t) => {
+            return t.type === 'debt'
+              ? acc + Number(t.amount_cents)
+              : acc - Number(t.amount_cents)
+          }, 0)
+
+          const balance = Math.max(0, saldoCentavos) / 100
+
+          let status = 'pago'
+          let info = 'Sem pendências'
+
+          if (balance > 0) {
+            status = 'em_aberto'
+            info = 'Possui valor em aberto'
+          }
+
+          return {
+            ...cliente,
+            balance,
+            status,
+            info,
+          }
+        })
+
+        setCustomers(lista)
+      } catch (error) {
+        console.error('Erro ao carregar clientes:', error)
+        setCustomers([])
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    carregarClientes()
+  }, [])
 
   const listaFiltrada = customers.filter((c) => {
-    const matchNome = (c.name || '').toLowerCase().includes(busca.toLowerCase())
+    const matchNome = (c.name || '')
+      .toLowerCase()
+      .includes(busca.toLowerCase())
+
     if (filtro === 'todos') return matchNome
-    if (filtro === 'em_aberto') return matchNome && (c.status === 'em_aberto' || c.status === 'atrasado')
-    return matchNome && c.status === filtro
+
+    if (filtro === 'em_aberto') {
+      return matchNome && c.balance > 0
+    }
+
+    if (filtro === 'pago') {
+      return matchNome && c.balance === 0
+    }
+
+    // O status atrasado ainda depende de uma regra de vencimento.
+    if (filtro === 'atrasado') return false
+
+    return matchNome
   })
 
   return (
     <div>
       <header className="bg-white border-b border-slate-200 px-4 h-14 flex items-center justify-between sticky top-0 z-10">
         <h1 className="font-bold text-lg text-slate-900">Clientes</h1>
+
         <button
           onClick={() => navigate('/customers/new')}
           className="h-9 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold flex items-center gap-1 cursor-pointer"
@@ -40,9 +128,9 @@ export default function Customers() {
       </header>
 
       <div className="p-4 space-y-3">
-        {/* Busca */}
         <div className="relative">
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+
           <input
             type="text"
             value={busca}
@@ -52,7 +140,6 @@ export default function Customers() {
           />
         </div>
 
-        {/* Filtros de Status */}
         <div className="flex gap-2 overflow-x-auto pb-1">
           {FILTROS.map((f) => (
             <button
@@ -69,9 +156,12 @@ export default function Customers() {
           ))}
         </div>
 
-        {/* Lista de Clientes */}
         <div className="space-y-2.5 pt-1">
-          {listaFiltrada.length === 0 ? (
+          {loading ? (
+            <p className="text-center text-sm text-slate-400 py-8">
+              Carregando clientes...
+            </p>
+          ) : listaFiltrada.length === 0 ? (
             <p className="text-center text-sm text-slate-400 py-8">
               Nenhum cliente encontrado.
             </p>
@@ -86,13 +176,10 @@ export default function Customers() {
                   <p className="font-semibold text-slate-900 text-sm">
                     {cliente.name}
                   </p>
-                  {cliente.status === 'atrasado' ? (
-                    <span className="inline-block mt-1 px-2 py-0.5 rounded bg-red-100 text-red-700 text-[11px] font-bold">
-                      {cliente.info}
-                    </span>
-                  ) : (
-                    <p className="text-xs text-slate-500 mt-0.5">{cliente.info}</p>
-                  )}
+
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {cliente.info}
+                  </p>
                 </div>
 
                 <div>
@@ -101,13 +188,7 @@ export default function Customers() {
                       PAGO
                     </span>
                   ) : (
-                    <span
-                      className={`font-bold text-sm tabular-nums ${
-                        cliente.status === 'atrasado'
-                          ? 'text-red-600'
-                          : 'text-slate-900'
-                      }`}
-                    >
+                    <span className="font-bold text-sm tabular-nums">
                       R$ {cliente.balance.toFixed(2).replace('.', ',')}
                     </span>
                   )}
