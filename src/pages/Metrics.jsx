@@ -155,7 +155,7 @@ export default function Metrics() {
                 {formatBRL(dadosMes.lancado)}
               </p>
 
-              <span className="inline-block mt-2 px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold">
+              <span className="inline-block mt-2 px-2 py-0.5 rounded-full bg-blue-100 text-slate-700 text-[11px] font-bold">
                 {formatarVariacao(
                   dadosMes.lancado,
                   dadosMesAnterior.lancado
@@ -164,18 +164,18 @@ export default function Metrics() {
             </div>
 
             {/* Saldo atual */}
-            <div className="bg-white rounded-xl border-l-4 border-l-violet-600 border border-slate-200 p-4 shadow-xs">
+            <div className="bg-white rounded-xl border-l-4 border-l-red-600 border border-slate-200 p-4 shadow-xs">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                 Saldo Total a Receber (Atual)
               </p>
 
-              <p className="text-2xl font-bold text-violet-600 mt-1 tabular-nums">
+              <p className="text-2xl font-bold text-red-600 mt-1 tabular-nums">
                 {formatBRL(totalReceivable)}
               </p>
 
-              <p className="text-xs text-slate-400 mt-1">
-                Soma de todos os clientes em aberto
-              </p>
+              <span className="inline-block mt-2 px-2 py-0.5 rounded-full bg-red-100 text-slate-700 text-[11px] font-bold">
+                  Soma de todos os clientes em aberto
+              </span>
             </div>
           </>
         )}

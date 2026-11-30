@@ -17,6 +17,7 @@ export default function NewDebt() {
   const [mostrarDropdown, setMostrarDropdown] = useState(false)
   const [valorCentavos, setValorCentavos] = useState(0)
   const [descricao, setDescricao] = useState('')
+  const [dataVencimento, setDataVencimento] = useState('')
 
   // Estados de controle e validação
   const [erros, setErros] = useState({ cliente: '', valor: '', geral: '' })
@@ -148,6 +149,11 @@ export default function NewDebt() {
       temErro = true
     }
 
+    if (!dataVencimento) {
+      novosErros.geral = 'Informe a data de vencimento.'
+      temErro = true
+    }
+
     if (temErro) {
       setErros(novosErros)
       return
@@ -175,6 +181,7 @@ export default function NewDebt() {
             type: 'debt',
             amount_cents: valorCentavos,
             description: descricao.trim() || null,
+            expires_at: dataVencimento,
             status: 'active',
           },
         ])
@@ -269,11 +276,10 @@ export default function NewDebt() {
                     : '🔍  Buscar nome do cliente...'
                 }
                 autoComplete="off"
-                className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${
-                  erros.cliente
-                    ? 'border-red-600'
-                    : 'border-slate-300 focus:border-blue-600'
-                }`}
+                className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${erros.cliente
+                  ? 'border-red-600'
+                  : 'border-slate-300 focus:border-blue-600'
+                  }`}
               />
 
               {/* Dropdown (.drop) igual ao protótipo */}
@@ -339,11 +345,10 @@ export default function NewDebt() {
             inputMode="numeric"
             value={formatarMoeda(valorCentavos)}
             onChange={handleValorChange}
-            className={`h-16 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-[28px] font-extrabold tabular-nums text-slate-900 focus:outline-none ${
-              erros.valor
-                ? 'border-red-600'
-                : 'border-slate-300 focus:border-blue-600'
-            }`}
+            className={`h-16 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-[28px] font-extrabold tabular-nums text-slate-900 focus:outline-none ${erros.valor
+              ? 'border-red-600'
+              : 'border-slate-300 focus:border-blue-600'
+              }`}
           />
           {erros.valor && (
             <p role="alert" className="mt-1 text-sm text-red-600">
@@ -365,6 +370,22 @@ export default function NewDebt() {
             value={descricao}
             onChange={(e) => setDescricao(e.target.value)}
             className="h-12 w-full rounded-xl border-[1.5px] border-slate-300 bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+          />
+
+          {/* 4. Data de vencimento */}
+          <label
+            htmlFor="expires-at"
+            className="mt-3.5 mb-1.5 block text-sm font-semibold text-slate-900"
+          >
+            4. Data de vencimento
+          </label>
+
+          <input
+            id="expires-at"
+            type="date"
+            value={dataVencimento}
+            onChange={(e) => setDataVencimento(e.target.value)}
+            className="h-12 w-full rounded-xl border-[1.5px] border-slate-300 bg-white px-3.5 text-base focus:outline-none focus:border-blue-600"
           />
 
           {/* Botão vermelho CONFIRMAR FIADO igual ao protótipo */}
