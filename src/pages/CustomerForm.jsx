@@ -1,21 +1,45 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, UserPlus } from 'lucide-react'
-import { useAppData } from '../contexts/useAppData'
+import { supabase } from '../lib/supabase'
 
 export default function CustomerForm() {
   const navigate = useNavigate()
   const { id } = useParams()
-  const { customers, addCustomer, updateCustomer } = useAppData()
+  const isEdicao = Boolean(id)
 
-  const clienteExistente = id ? customers.find((c) => c.id === Number(id)) : null
-
-  const [nome, setNome] = useState(clienteExistente?.name || '')
-  const [telefone, setTelefone] = useState(clienteExistente?.phone || '')
-  const [observacoes, setObservacoes] = useState(clienteExistente?.notes || '')
+  const [nome, setNome] = useState('')
+  const [telefone, setTelefone] = useState('')
+  const [observacoes, setObservacoes] = useState('')
   const [erroNome, setErroNome] = useState('')
+  const [erroGeral, setErroGeral] = useState('')
+  const [carregando, setCarregando] = useState(isEdicao)
+  const [salvando, setSalvando] = useState(false)
 
-  function handleSalvar(e) {
+  // Se for edição (/customers/:id/edit), busca os dados atuais no Supabase
+  useEffect(() => {
+    if (!isEdicao) return
+
+    async function carregarCliente() {
+      setCarregando(true)
+      const { data, error } = await supabase
+        .from('customers')
+        .select('id, name, phone, notes')
+        .eq('id', Number(id))
+        .single()
+
+      if (!error && data) {
+        setNome(data.name || '')
+        setTelefone(data.phone || '')
+        setObservacoes(data.notes || '')
+      }
+      setCarregando(false)
+    }
+
+    carregarCliente()
+  }, [id, isEdicao])
+
+  async function handleSalvar(e) {
     e.preventDefault()
 
     if (!nome.trim()) {
@@ -24,21 +48,58 @@ export default function CustomerForm() {
     }
 
     setErroNome('')
+    setErroGeral('')
+    setSalvando(true)
 
-    if (clienteExistente) {
-      updateCustomer(clienteExistente.id, {
-        name: nome,
-        phone: telefone,
-        notes: observacoes,
-      })
-      navigate(`/customers/${clienteExistente.id}`)
-    } else {
-      const novo = addCustomer({
-        name: nome,
-        phone: telefone,
-        notes: observacoes,
-      })
-      navigate(`/customers/${novo.id}`)
+    try {
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser()
+
+      if (userError || !user) {
+        throw new Error('Usuário não autenticado.')
+      }
+
+      if (isEdicao) {
+        // Atualiza no Supabase
+        const { error } = await supabase
+          .from('customers')
+          .update({
+            name: nome.trim(),
+            phone: telefone.trim() || null,
+            notes: observacoes.trim() || null,
+          })
+          .eq('id', Number(id))
+          .eq('owner_id', user.id)
+
+        if (error) throw error
+
+        navigate(`/customers/${id}`)
+      } else {
+        // Insere novo cliente no Supabase e retorna o registro criado (com o id real do banco)
+        const { data: novoCliente, error } = await supabase
+          .from('customers')
+          .insert([
+            {
+              owner_id: user.id,
+              name: nome.trim(),
+              phone: telefone.trim() || null,
+              notes: observacoes.trim() || null,
+            },
+          ])
+          .select()
+          .single()
+
+        if (error) throw error
+
+        navigate(`/customers/${novoCliente.id}`)
+      }
+    } catch (err) {
+      console.error('Erro ao salvar cliente:', err)
+      setErroGeral(err?.message || 'Não foi possível salvar o cliente.')
+    } finally {
+      setSalvando(false)
     }
   }
 
@@ -48,7 +109,7 @@ export default function CustomerForm() {
       <button
         type="button"
         onClick={() => navigate(-1)}
-        className="flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-slate-700 cursor-pointer mb-6"
+        className="mb-6 flex cursor-pointer items-center gap-2 text-sm font-semibold text-slate-500 hover:text-slate-700"
       >
         <ArrowLeft size={20} />
         Voltar
@@ -62,10 +123,10 @@ export default function CustomerForm() {
       {/* Cabeçalho */}
       <header className="text-center">
         <h1 className="text-[28px] font-extrabold leading-tight tracking-tight text-slate-900">
-          {clienteExistente ? 'Editar cliente' : 'Novo cliente'}
+          {isEdicao ? 'Editar cliente' : 'Novo cliente'}
         </h1>
         <p className="mt-1 mb-7 text-sm text-slate-500">
-          {clienteExistente
+          {isEdicao
             ? 'Atualize os dados cadastrais do seu cliente.'
             : 'Cadastre um cliente para controlar suas compras fiadas.'}
         </p>
@@ -74,6 +135,15 @@ export default function CustomerForm() {
       {/* Formulário */}
       <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs">
         <form noValidate onSubmit={handleSalvar} className="flex flex-col">
+          {erroGeral && (
+            <div
+              role="alert"
+              className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-600"
+            >
+              {erroGeral}
+            </div>
+          )}
+
           {/* Nome completo */}
           <label
             htmlFor="name"
@@ -84,6 +154,7 @@ export default function CustomerForm() {
           <input
             id="name"
             type="text"
+            disabled={carregando || salvando}
             value={nome}
             onChange={(e) => {
               setNome(e.target.value)
@@ -99,7 +170,7 @@ export default function CustomerForm() {
             }`}
           />
           {erroNome && (
-            <p id="erro-nome" role="alert" className="text-red-500 text-sm mt-1">
+            <p id="erro-nome" role="alert" className="mt-1 text-sm text-red-500">
               {erroNome}
             </p>
           )}
@@ -115,6 +186,7 @@ export default function CustomerForm() {
           <input
             id="phone"
             type="tel"
+            disabled={carregando || salvando}
             placeholder="(84) 99999-9999"
             value={telefone}
             onChange={(e) => setTelefone(e.target.value)}
@@ -132,6 +204,7 @@ export default function CustomerForm() {
           <textarea
             id="notes"
             rows={4}
+            disabled={carregando || salvando}
             placeholder="Adicione alguma observação"
             value={observacoes}
             onChange={(e) => setObservacoes(e.target.value)}
@@ -141,15 +214,21 @@ export default function CustomerForm() {
           {/* Botão de salvar */}
           <button
             type="submit"
-            className="mt-5 h-[52px] w-full cursor-pointer rounded-xl bg-blue-600 text-base font-bold text-white transition-colors hover:bg-blue-700 active:bg-blue-800"
+            disabled={carregando || salvando}
+            className="mt-5 h-[52px] w-full cursor-pointer rounded-xl bg-blue-600 text-base font-bold text-white transition-colors hover:bg-blue-700 active:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {clienteExistente ? 'SALVAR ALTERAÇÕES' : 'SALVAR CLIENTE'}
+            {salvando
+              ? 'SALVANDO...'
+              : isEdicao
+                ? 'SALVAR ALTERAÇÕES'
+                : 'SALVAR CLIENTE'}
           </button>
 
           {/* Botão de cancelar */}
           <button
             type="button"
             onClick={() => navigate(-1)}
+            disabled={salvando}
             className="mt-[18px] cursor-pointer text-center text-sm font-semibold text-slate-500 hover:text-slate-700"
           >
             Cancelar

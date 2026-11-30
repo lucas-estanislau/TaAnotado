@@ -1,185 +1,382 @@
-import { useState } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, Search, UserPlus, Check } from 'lucide-react'
-import { useAppData } from '../contexts/useAppData'
+import { supabase } from '../lib/supabase'
 
 export default function NewDebt() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const preselectedId = Number(searchParams.get('clienteId'))
+  const preSelectedCustomerId = searchParams.get('customerId')
 
-  const { customers, addDebt } = useAppData()
+  // Estados dos clientes vindos do Supabase
+  const [clientesUsuario, setClientesUsuario] = useState([])
+  const [carregandoClientes, setCarregandoClientes] = useState(true)
 
-  const [busca, setBusca] = useState('')
-  const [clienteSelecionado, setClienteSelecionado] = useState(
-    customers.find((c) => c.id === preselectedId) || null
-  )
-  const [valor, setValor] = useState('')
+  // Estados do formulário
+  const [buscaCliente, setBuscaCliente] = useState('')
+  const [clienteSelecionado, setClienteSelecionado] = useState(null)
+  const [mostrarDropdown, setMostrarDropdown] = useState(false)
+  const [valorCentavos, setValorCentavos] = useState(0)
   const [descricao, setDescricao] = useState('')
-  const [erro, setErro] = useState('')
 
-  const clientesFiltrados = customers.filter((c) =>
-    (c.name || '').toLowerCase().includes(busca.toLowerCase())
-  )
+  // Estados de controle e validação
+  const [erros, setErros] = useState({ cliente: '', valor: '', geral: '' })
+  const [salvando, setSalvando] = useState(false)
 
-  const handleConfirmar = (e) => {
-    e.preventDefault()
-    if (!clienteSelecionado) {
-      setErro('Selecione um cliente para o fiado.')
-      return
+  // Busca no Supabase os clientes e calcula o saldo atual de cada um
+  useEffect(() => {
+    let ativo = true
+
+    async function carregarClientesESaldos() {
+      setCarregandoClientes(true)
+      try {
+        const {
+          data: { user },
+          error: userError,
+        } = await supabase.auth.getUser()
+
+        if (userError || !user) {
+          if (ativo) setClientesUsuario([])
+          return
+        }
+
+        const [resCustomers, resTransactions] = await Promise.all([
+          supabase
+            .from('customers')
+            .select('id, name, owner_id')
+            .eq('owner_id', user.id)
+            .order('name', { ascending: true }),
+          supabase
+            .from('transactions')
+            .select('customer_id, type, amount_cents')
+            .eq('owner_id', user.id)
+            .eq('status', 'active'),
+        ])
+
+        if (resCustomers.error) throw resCustomers.error
+        if (resTransactions.error) throw resTransactions.error
+
+        const txs = resTransactions.data || []
+
+        const clientesComSaldo = (resCustomers.data || []).map((cliente) => {
+          const saldoCentavos = txs
+            .filter((t) => t.customer_id === cliente.id)
+            .reduce((acc, t) => {
+              return t.type === 'debt'
+                ? acc + t.amount_cents
+                : acc - t.amount_cents
+            }, 0)
+
+          return {
+            ...cliente,
+            saldoAtual: Math.max(0, saldoCentavos) / 100,
+          }
+        })
+
+        if (ativo) {
+          setClientesUsuario(clientesComSaldo)
+        }
+      } catch (err) {
+        console.error('Erro ao buscar clientes do usuário:', err)
+      } finally {
+        if (ativo) setCarregandoClientes(false)
+      }
     }
 
-    const valorLimpo = parseFloat(valor.replace(',', '.'))
-    if (!valorLimpo || valorLimpo <= 0) {
-      setErro('Informe um valor válido maior que zero.')
-      return
-    }
+    carregarClientesESaldos()
 
-    const amount_cents = Math.round(valorLimpo * 100)
-    addDebt({
-      customer_id: clienteSelecionado.id,
-      amount_cents,
-      description: descricao,
+    return () => {
+      ativo = false
+    }
+  }, [])
+
+  // Seleciona automaticamente se vier ?customerId= na URL
+  useEffect(() => {
+    if (preSelectedCustomerId && clientesUsuario.length > 0) {
+      const encontrado = clientesUsuario.find(
+        (c) => String(c.id) === String(preSelectedCustomerId)
+      )
+      if (encontrado) {
+        setClienteSelecionado(encontrado)
+      }
+    }
+  }, [preSelectedCustomerId, clientesUsuario])
+
+  // Filtra os clientes do usuário conforme digitação
+  const clientesFiltrados = useMemo(() => {
+    const termo = buscaCliente.trim().toLowerCase()
+    if (!termo) return clientesUsuario
+    return clientesUsuario.filter((c) =>
+      c.name.toLowerCase().includes(termo)
+    )
+  }, [buscaCliente, clientesUsuario])
+
+  // Formata centavos para R$ 0,00
+  function formatarMoeda(centavos) {
+    return (centavos / 100).toLocaleString('pt-BR', {
+      style: 'currency',
+      currency: 'BRL',
     })
+  }
 
-    navigate(`/customers/${clienteSelecionado.id}`)
+  // Máscara monetária em centavos
+  function handleValorChange(e) {
+    const apenasNumeros = e.target.value.replace(/\D/g, '')
+    setValorCentavos(Number(apenasNumeros))
+    if (erros.valor) setErros((prev) => ({ ...prev, valor: '' }))
+  }
+
+  function handleSelecionarCliente(cliente) {
+    setClienteSelecionado(cliente)
+    setBuscaCliente('')
+    setMostrarDropdown(false)
+    if (erros.cliente) setErros((prev) => ({ ...prev, cliente: '' }))
+  }
+
+  async function handleSalvar(e) {
+    e.preventDefault()
+
+    const novosErros = { cliente: '', valor: '', geral: '' }
+    let temErro = false
+
+    if (!clienteSelecionado) {
+      novosErros.cliente = 'Selecione um cliente para lançar o fiado.'
+      temErro = true
+    }
+
+    if (valorCentavos <= 0) {
+      novosErros.valor = 'Informe um valor maior que R$ 0,00.'
+      temErro = true
+    }
+
+    if (temErro) {
+      setErros(novosErros)
+      return
+    }
+
+    setSalvando(true)
+    setErros({ cliente: '', valor: '', geral: '' })
+
+    try {
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser()
+
+      if (userError || !user) {
+        throw new Error('Usuário não autenticado.')
+      }
+
+      const { error: txError } = await supabase
+        .from('transactions')
+        .insert([
+          {
+            owner_id: user.id,
+            customer_id: clienteSelecionado.id,
+            type: 'debt',
+            amount_cents: valorCentavos,
+            description: descricao.trim() || null,
+            status: 'active',
+          },
+        ])
+        .select()
+
+      if (txError) throw txError
+
+      navigate(`/customers/${clienteSelecionado.id}`)
+    } catch (err) {
+      console.error('Erro detalhado ao registrar fiado:', err)
+      setErros((prev) => ({
+        ...prev,
+        geral: err?.message || 'Não foi possível salvar o fiado. Tente novamente.',
+      }))
+    } finally {
+      setSalvando(false)
+    }
   }
 
   return (
-    <div>
-      <header className="bg-white border-b border-slate-200 px-4 h-14 flex items-center gap-3 sticky top-0 z-10">
+    <div className="min-h-screen bg-slate-50 px-4 pt-4 pb-24 text-slate-900">
+      {/* Cabeçalho (.hd) igual ao protótipo */}
+      <header className="mb-4 flex min-h-[44px] items-center justify-between gap-2">
         <button
+          type="button"
           onClick={() => navigate(-1)}
-          className="p-1.5 -ml-1.5 text-slate-600 hover:text-slate-900 rounded-lg cursor-pointer"
+          className="cursor-pointer border-0 bg-transparent text-[15px] font-bold text-blue-600 hover:text-blue-700"
         >
-          <ArrowLeft className="w-5 h-5" />
+          ← Voltar
         </button>
-        <h1 className="font-bold text-lg text-blue-600">Novo Fiado</h1>
+        <h1 className="text-[20px] font-extrabold text-blue-600">
+          Novo Fiado
+        </h1>
+        <span className="w-[60px]" />
       </header>
 
-      <form onSubmit={handleConfirmar} className="p-4 space-y-5">
-        {/* Passo 1: Cliente */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
-          <label className="block text-sm font-bold text-slate-800">
+      {/* Card principal (.card) */}
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
+        <form noValidate onSubmit={handleSalvar}>
+          {erros.geral && (
+            <div
+              role="alert"
+              className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-600"
+            >
+              {erros.geral}
+            </div>
+          )}
+
+          {/* 1. Cliente */}
+          <label
+            htmlFor="customer-search"
+            className="mt-0 mb-1.5 block text-sm font-semibold text-slate-900"
+          >
             1. Cliente
           </label>
 
           {clienteSelecionado ? (
-            <div className="flex items-center justify-between p-3 bg-blue-50 border border-blue-200 rounded-xl">
-              <div>
-                <p className="font-bold text-sm text-blue-950">
-                  {clienteSelecionado.name}
-                </p>
-                <p className="text-xs text-blue-700">
-                  Saldo atual: R$ {clienteSelecionado.balance.toFixed(2).replace('.', ',')}
-                </p>
+            <div className="flex h-12 w-full items-center justify-between rounded-xl border-[1.5px] border-slate-300 bg-white px-3.5">
+              <div className="truncate text-base">
+                <b className="text-slate-900">{clienteSelecionado.name}</b>{' '}
+                <span className="text-[13px] text-slate-500">
+                  (Saldo atual:{' '}
+                  {formatarMoeda(Math.round(clienteSelecionado.saldoAtual * 100))}
+                  )
+                </span>
               </div>
               <button
                 type="button"
                 onClick={() => setClienteSelecionado(null)}
-                className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                aria-label="Remover cliente selecionado"
+                className="ml-2 cursor-pointer text-lg font-bold text-slate-500 hover:text-slate-800"
               >
-                Trocar
+                ✕
               </button>
             </div>
           ) : (
-            <div className="space-y-2">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={busca}
-                  onChange={(e) => setBusca(e.target.value)}
-                  placeholder="Buscar nome do cliente..."
-                  className="w-full h-11 pl-10 pr-4 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
+            <div>
+              <input
+                id="customer-search"
+                type="text"
+                value={buscaCliente}
+                onFocus={() => setMostrarDropdown(true)}
+                onChange={(e) => {
+                  setBuscaCliente(e.target.value)
+                  setMostrarDropdown(true)
+                  if (erros.cliente)
+                    setErros((prev) => ({ ...prev, cliente: '' }))
+                }}
+                placeholder={
+                  carregandoClientes
+                    ? 'Carregando clientes...'
+                    : '🔍  Buscar nome do cliente...'
+                }
+                autoComplete="off"
+                className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                  erros.cliente
+                    ? 'border-red-600'
+                    : 'border-slate-300 focus:border-blue-600'
+                }`}
+              />
 
-              {busca && (
-                <div className="border border-slate-200 rounded-xl max-h-40 overflow-y-auto divide-y divide-slate-100">
-                  {clientesFiltrados.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => {
-                        setClienteSelecionado(c)
-                        setBusca('')
-                        setErro('')
-                      }}
-                      className="w-full text-left px-3.5 py-2.5 text-sm hover:bg-slate-50 flex items-center justify-between"
-                    >
-                      <span className="font-medium text-slate-800">{c.name}</span>
-                      <span className="text-xs text-slate-500">
-                        Saldo: R$ {c.balance.toFixed(2).replace('.', ',')}
-                      </span>
-                    </button>
-                  ))}
+              {/* Dropdown (.drop) igual ao protótipo */}
+              {mostrarDropdown && (
+                <div className="mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white">
+                  <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
+                    {carregandoClientes ? (
+                      <div className="p-3.5 text-[15px] text-slate-500">
+                        Carregando clientes...
+                      </div>
+                    ) : clientesFiltrados.length > 0 ? (
+                      clientesFiltrados.map((cliente) => (
+                        <button
+                          key={cliente.id}
+                          type="button"
+                          onClick={() => handleSelecionarCliente(cliente)}
+                          className="block w-full cursor-pointer p-3.5 text-left text-[15px] text-slate-900 hover:bg-slate-50"
+                        >
+                          {cliente.name}{' '}
+                          <span className="text-[13px] text-slate-500">
+                            (Saldo atual:{' '}
+                            {formatarMoeda(Math.round(cliente.saldoAtual * 100))}
+                            )
+                          </span>
+                        </button>
+                      ))
+                    ) : (
+                      <div className="p-3.5 text-[15px] text-slate-500">
+                        Nenhum cliente encontrado.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Botão roxo (.nw) igual ao protótipo */}
+                  <button
+                    type="button"
+                    onClick={() => navigate('/customers/new')}
+                    className="w-full cursor-pointer bg-violet-600 p-3.5 text-center text-[15px] font-bold text-white hover:bg-violet-700"
+                  >
+                    ＋ Cadastrar novo cliente
+                  </button>
                 </div>
               )}
-
-              <button
-                type="button"
-                onClick={() => navigate('/customers/new')}
-                className="w-full py-2.5 px-3 rounded-xl border border-dashed border-violet-400 bg-violet-50 text-violet-700 text-sm font-semibold flex items-center justify-center gap-1.5 hover:bg-violet-100 transition-colors cursor-pointer"
-              >
-                <UserPlus className="w-4 h-4" />
-                <span>Cadastrar novo cliente</span>
-              </button>
             </div>
           )}
-        </div>
 
-        {/* Passo 2: Valor */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-2">
-          <label className="block text-sm font-bold text-slate-800">
+          {erros.cliente && (
+            <p role="alert" className="mt-1 text-sm text-red-600">
+              {erros.cliente}
+            </p>
+          )}
+
+          {/* 2. Valor (R$) */}
+          <label
+            htmlFor="amount"
+            className="mt-3.5 mb-1.5 block text-sm font-semibold text-slate-900"
+          >
             2. Valor (R$)
           </label>
-          <div className="relative">
-            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-lg text-slate-400">
-              R$
-            </span>
-            <input
-              type="number"
-              step="0.01"
-              value={valor}
-              onChange={(e) => {
-                setValor(e.target.value)
-                setErro('')
-              }}
-              placeholder="0,00"
-              className="w-full h-14 pl-12 pr-4 rounded-xl border border-slate-300 text-2xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600"
-            />
-          </div>
-        </div>
+          <input
+            id="amount"
+            type="text"
+            inputMode="numeric"
+            value={formatarMoeda(valorCentavos)}
+            onChange={handleValorChange}
+            className={`h-16 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-[28px] font-extrabold tabular-nums text-slate-900 focus:outline-none ${
+              erros.valor
+                ? 'border-red-600'
+                : 'border-slate-300 focus:border-blue-600'
+            }`}
+          />
+          {erros.valor && (
+            <p role="alert" className="mt-1 text-sm text-red-600">
+              {erros.valor}
+            </p>
+          )}
 
-        {/* Passo 3: Descrição */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-2">
-          <label className="block text-sm font-bold text-slate-800">
-            3. Descrição <span className="text-xs font-normal text-slate-400">(opcional)</span>
+          {/* 3. Descrição (opcional) */}
+          <label
+            htmlFor="description"
+            className="mt-3.5 mb-1.5 block text-sm font-semibold text-slate-900"
+          >
+            3. Descrição (opcional)
           </label>
           <input
+            id="description"
             type="text"
+            placeholder="Ex: Pão, leite e café"
             value={descricao}
             onChange={(e) => setDescricao(e.target.value)}
-            placeholder="Ex: Pão, leite e café"
-            className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+            className="h-12 w-full rounded-xl border-[1.5px] border-slate-300 bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
           />
-        </div>
 
-        {erro && (
-          <p className="text-sm font-medium text-red-600 bg-red-50 p-3 rounded-xl">
-            {erro}
-          </p>
-        )}
-
-        <button
-          type="submit"
-          className="w-full h-14 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-base flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
-        >
-          <Check className="w-5 h-5" strokeWidth={2.5} />
-          <span>CONFIRMAR FIADO</span>
-        </button>
-      </form>
+          {/* Botão vermelho CONFIRMAR FIADO igual ao protótipo */}
+          <button
+            type="submit"
+            disabled={salvando}
+            className="mt-[22px] h-[52px] w-full cursor-pointer rounded-xl bg-red-600 text-base font-bold text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {salvando ? 'REGISTRANDO...' : 'CONFIRMAR FIADO'}
+          </button>
+        </form>
+      </section>
     </div>
   )
 }
