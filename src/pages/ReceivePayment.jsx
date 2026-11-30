@@ -1,20 +1,101 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Check, X } from 'lucide-react'
-import { useAppData } from '../contexts/useAppData'
+import { supabase } from '../lib/supabase'
 
 export default function ReceivePayment() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const preselectedId = Number(searchParams.get('clienteId'))
+  const preselectedId =
+    searchParams.get('clienteId') || searchParams.get('customerId')
 
-  const { customers, addPayment } = useAppData()
+  const [customers, setCustomers] = useState([])
+  const [carregando, setCarregando] = useState(true)
+  const [salvando, setSalvando] = useState(false)
 
-  const [clienteSelecionado, setClienteSelecionado] = useState(
-    customers.find((c) => c.id === preselectedId) || customers.find((c) => c.balance > 0) || customers[0] || null
-  )
+  const [clienteSelecionado, setClienteSelecionado] = useState(null)
   const [valorRecebido, setValorRecebido] = useState('')
   const [erro, setErro] = useState('')
+
+  // 1. Busca clientes e transações ativas apenas do usuário logado
+  useEffect(() => {
+    let ativo = true
+
+    async function carregarClientesDoUsuario() {
+      setCarregando(true)
+      try {
+        const {
+          data: { user },
+          error: userError,
+        } = await supabase.auth.getUser()
+
+        if (userError || !user) {
+          if (ativo) setCustomers([])
+          return
+        }
+
+        const [resCustomers, resTransactions] = await Promise.all([
+          supabase
+            .from('customers')
+            .select('id, name, phone, owner_id')
+            .eq('owner_id', user.id)
+            .order('name', { ascending: true }),
+          supabase
+            .from('transactions')
+            .select('customer_id, type, amount_cents')
+            .eq('owner_id', user.id)
+            .eq('status', 'active'),
+        ])
+
+        if (resCustomers.error) throw resCustomers.error
+        if (resTransactions.error) throw resTransactions.error
+
+        const txs = resTransactions.data || []
+
+        const clientesComSaldo = (resCustomers.data || []).map((cliente) => {
+          const saldoCentavos = txs
+            .filter((t) => t.customer_id === cliente.id)
+            .reduce((acc, t) => {
+              return t.type === 'debt'
+                ? acc + t.amount_cents
+                : acc - t.amount_cents
+            }, 0)
+
+          return {
+            ...cliente,
+            balance: Math.max(0, saldoCentavos) / 100,
+          }
+        })
+
+        if (ativo) {
+          setCustomers(clientesComSaldo)
+
+          // Seleciona o cliente da URL, ou o primeiro com saldo devedor
+          const inicial =
+            (preselectedId &&
+              clientesComSaldo.find(
+                (c) => String(c.id) === String(preselectedId)
+              )) ||
+            clientesComSaldo.find((c) => c.balance > 0) ||
+            clientesComSaldo[0] ||
+            null
+
+          setClienteSelecionado(inicial)
+        }
+      } catch (err) {
+        console.error('Erro ao carregar clientes para pagamento:', err)
+        if (ativo) setErro('Não foi possível carregar seus clientes.')
+      } finally {
+        if (ativo) setCarregando(false)
+      }
+    }
+
+    carregarClientesDoUsuario()
+
+    return () => {
+      ativo = false
+    }
+  }, [preselectedId])
 
   const saldoAtual = clienteSelecionado ? clienteSelecionado.balance : 0
   const valorNum = parseFloat(valorRecebido.replace(',', '.')) || 0
@@ -27,8 +108,9 @@ export default function ReceivePayment() {
     }
   }
 
-  const handleConfirmar = (e) => {
+  const handleConfirmar = async (e) => {
     e.preventDefault()
+
     if (!clienteSelecionado) {
       setErro('Selecione um cliente.')
       return
@@ -39,20 +121,54 @@ export default function ReceivePayment() {
       return
     }
 
-    const amount_cents = Math.round(valorNum * 100)
-    addPayment({
-      customer_id: clienteSelecionado.id,
-      amount_cents,
-      description: 'Pagamento recebido',
-    })
+    setSalvando(true)
+    setErro('')
 
-    navigate(`/customers/${clienteSelecionado.id}`)
+    try {
+      const {
+        data: { user },
+        error: userError,
+      } = await supabase.auth.getUser()
+
+      if (userError || !user) {
+        throw new Error('Usuário não autenticado.')
+      }
+
+      const amount_cents = Math.round(valorNum * 100)
+
+      // 2. Grava o pagamento diretamente na tabela transactions do Supabase
+      const { error: txError } = await supabase
+        .from('transactions')
+        .insert([
+          {
+            owner_id: user.id,
+            customer_id: clienteSelecionado.id,
+            type: 'payment',
+            amount_cents,
+            description: 'Pagamento recebido',
+            status: 'active',
+          },
+        ])
+        .select()
+
+      if (txError) throw txError
+
+      navigate(`/customers/${clienteSelecionado.id}`)
+    } catch (err) {
+      console.error('Erro ao registrar pagamento:', err)
+      setErro(err?.message || 'Não foi possível registrar o pagamento.')
+    } finally {
+      setSalvando(false)
+    }
   }
+
+  const clientesDevedores = customers.filter((c) => c.balance > 0)
 
   return (
     <div>
       <header className="bg-white border-b border-slate-200 px-4 h-14 flex items-center gap-3 sticky top-0 z-10">
         <button
+          type="button"
           onClick={() => navigate(-1)}
           className="p-1.5 -ml-1.5 text-slate-600 hover:text-slate-900 rounded-lg cursor-pointer"
         >
@@ -68,16 +184,25 @@ export default function ReceivePayment() {
             1. Cliente
           </label>
 
-          {clienteSelecionado ? (
+          {carregando ? (
+            <p className="text-sm text-slate-500 py-2">Carregando clientes...</p>
+          ) : clienteSelecionado ? (
             <div>
               <div className="flex items-center justify-between p-3 bg-slate-50 border border-slate-200 rounded-xl">
                 <div>
-                  <b className="text-slate-900 text-sm block">{clienteSelecionado.name}</b>
-                  <span className="text-xs text-slate-500">{clienteSelecionado.phone || 'Sem telefone'}</span>
+                  <b className="text-slate-900 text-sm block">
+                    {clienteSelecionado.name}
+                  </b>
+                  <span className="text-xs text-slate-500">
+                    {clienteSelecionado.phone || 'Sem telefone'}
+                  </span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setClienteSelecionado(null)}
+                  onClick={() => {
+                    setClienteSelecionado(null)
+                    setValorRecebido('')
+                  }}
                   className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -94,27 +219,31 @@ export default function ReceivePayment() {
                 </span>
               </div>
             </div>
-          ) : (
+          ) : clientesDevedores.length > 0 ? (
             <div className="space-y-1.5 max-h-48 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl">
-              {customers
-                .filter((c) => c.balance > 0)
-                .map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      setClienteSelecionado(c)
-                      setErro('')
-                    }}
-                    className="w-full text-left p-3 hover:bg-slate-50 flex items-center justify-between cursor-pointer"
-                  >
-                    <span className="font-medium text-sm text-slate-900">{c.name}</span>
-                    <span className="text-xs font-bold text-red-600">
-                      R$ {c.balance.toFixed(2).replace('.', ',')}
-                    </span>
-                  </button>
-                ))}
+              {clientesDevedores.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => {
+                    setClienteSelecionado(c)
+                    setErro('')
+                  }}
+                  className="w-full text-left p-3 hover:bg-slate-50 flex items-center justify-between cursor-pointer"
+                >
+                  <span className="font-medium text-sm text-slate-900">
+                    {c.name}
+                  </span>
+                  <span className="text-xs font-bold text-red-600">
+                    R$ {c.balance.toFixed(2).replace('.', ',')}
+                  </span>
+                </button>
+              ))}
             </div>
+          ) : (
+            <p className="text-sm text-slate-500 py-2">
+              Nenhum cliente com saldo em aberto.
+            </p>
           )}
         </div>
 
@@ -144,7 +273,8 @@ export default function ReceivePayment() {
           <button
             type="button"
             onClick={handleQuitarTudo}
-            className="w-full h-11 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm transition-colors cursor-pointer"
+            disabled={!clienteSelecionado || saldoAtual <= 0}
+            className="w-full h-11 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Quitar tudo
           </button>
@@ -165,10 +295,11 @@ export default function ReceivePayment() {
 
         <button
           type="submit"
-          className="w-full h-14 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+          disabled={salvando || carregando}
+          className="w-full h-14 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <Check className="w-5 h-5" strokeWidth={2.5} />
-          <span>CONFIRMAR PAGAMENTO</span>
+          <span>{salvando ? 'REGISTRANDO...' : 'CONFIRMAR PAGAMENTO'}</span>
         </button>
       </form>
     </div>
