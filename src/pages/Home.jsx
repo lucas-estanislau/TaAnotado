@@ -5,9 +5,11 @@ import {
   ChevronRight,
   ArrowUp,
   ArrowDown,
+  CircleAlert,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
+import { calcularSituacao } from '../services/overdueStatus'
 
 export default function Home() {
   const navigate = useNavigate()
@@ -65,28 +67,15 @@ export default function Home() {
 
         setTotalReceivable(Math.max(0, saldoTotal) / 100)
 
-        // Clientes com fiado há mais de 60 dias
-        const limite = new Date()
-        limite.setDate(limite.getDate() - 60)
-
+        // Clientes com fiados vencidos
         const atrasados = listaClientes.filter(cliente => {
           const movimentacoes = ativas.filter(
             t => String(t.customer_id) === String(cliente.id)
           )
 
-          const saldoCliente = movimentacoes.reduce((acc, t) => {
-            return t.type === 'debt'
-              ? acc + Number(t.amount_cents)
-              : acc - Number(t.amount_cents)
-          }, 0)
+          const situacao = calcularSituacao(movimentacoes)
 
-          const fiadoAntigo = movimentacoes.some(
-            t =>
-              t.type === 'debt' &&
-              new Date(t.created_at) < limite
-          )
-
-          return saldoCliente > 0 && fiadoAntigo
+          return situacao.status === 'atrasado'
         })
 
         setOverdueCustomersCount(atrasados.length)
@@ -168,9 +157,9 @@ export default function Home() {
             {loading
               ? 'Carregando...'
               : totalReceivable.toLocaleString('pt-BR', {
-                  style: 'currency',
-                  currency: 'BRL',
-                })}
+                style: 'currency',
+                currency: 'BRL',
+              })}
           </p>
         </section>
 
@@ -203,16 +192,23 @@ export default function Home() {
             to="/customers?status=atrasado"
             className="bg-amber-100 border-l-4 border-red-600 rounded-[10px] p-3.5 text-sm font-semibold text-slate-900 flex items-center justify-between mb-5 hover:bg-amber-200/70 transition-colors"
           >
-            <span>
-              {overdueCustomersCount} cliente
-              {overdueCustomersCount > 1 ? 's' : ''} atrasado
-              {overdueCustomersCount > 1 ? 's' : ''} (há mais de 60 dias)
+            <span className="flex items-center gap-2">
+              <CircleAlert
+                size={20}
+                className="text-red-600 shrink-0"
+              />
+
+              <span>
+                {overdueCustomersCount} cliente
+                {overdueCustomersCount > 1 ? 's' : ''} atrasado
+                {overdueCustomersCount > 1 ? 's' : ''}
+              </span>
             </span>
             <ChevronRight size={20} className="text-slate-600 shrink-0" />
           </Link>
         ) : (
           <div className="bg-emerald-50 border-l-4 border-emerald-600 rounded-[10px] p-3 text-xs font-medium text-emerald-800 mb-5">
-            Nenhum cliente com cobrança atrasada há mais de 60 dias!
+            Nenhum cliente com cobrança atrasada!
           </div>
         )}
 
@@ -239,18 +235,16 @@ export default function Home() {
                 return (
                   <div
                     key={item.id}
-                    className={`bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs flex items-center gap-3 ${
-                      isCancelled ? 'opacity-60 bg-slate-50' : ''
-                    }`}
+                    className={`bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs flex items-center gap-3 ${isCancelled ? 'opacity-60 bg-slate-50' : ''
+                      }`}
                   >
                     <div
-                      className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-                        isCancelled
-                          ? 'bg-slate-200 text-slate-500'
-                          : isDebt
+                      className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${isCancelled
+                        ? 'bg-slate-200 text-slate-500'
+                        : isDebt
                           ? 'bg-red-100 text-red-600'
                           : 'bg-green-100 text-green-600'
-                      }`}
+                        }`}
                     >
                       {isDebt ? (
                         <ArrowUp size={20} strokeWidth={2.5} />
@@ -261,9 +255,8 @@ export default function Home() {
 
                     <div className="flex-1 min-w-0">
                       <b
-                        className={`block text-[15px] font-bold text-slate-900 truncate ${
-                          isCancelled ? 'line-through text-slate-500' : ''
-                        }`}
+                        className={`block text-[15px] font-bold text-slate-900 truncate ${isCancelled ? 'line-through text-slate-500' : ''
+                          }`}
                       >
                         {item.customerName}
                       </b>
@@ -274,13 +267,12 @@ export default function Home() {
                     </div>
 
                     <span
-                      className={`font-bold tabular-nums text-[15px] ${
-                        isCancelled
-                          ? 'line-through text-slate-400'
-                          : isDebt
+                      className={`font-bold tabular-nums text-[15px] ${isCancelled
+                        ? 'line-through text-slate-400'
+                        : isDebt
                           ? 'text-red-600'
                           : 'text-green-600'
-                      }`}
+                        }`}
                     >
                       {item.amountFormatted}
                     </span>

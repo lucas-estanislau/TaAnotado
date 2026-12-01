@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Plus, Search } from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import { calcularSituacao } from '../services/overdueStatus'
 
 const FILTROS = [
   { id: 'todos', label: 'Todos' },
@@ -56,27 +57,20 @@ export default function Customers() {
             (t) => t.customer_id === cliente.id
           )
 
-          const saldoCentavos = lancamentos.reduce((acc, t) => {
-            return t.type === 'debt'
-              ? acc + Number(t.amount_cents)
-              : acc - Number(t.amount_cents)
-          }, 0)
+          const situacao = calcularSituacao(lancamentos)
 
-          const balance = Math.max(0, saldoCentavos) / 100
-
-          let status = 'pago'
-          let info = 'Sem pendências'
-
-          if (balance > 0) {
-            status = 'em_aberto'
-            info = 'Possui valor em aberto'
+          const mensagens = {
+            pago: 'Sem pendências',
+            em_aberto: 'Pagamento no prazo',
+            atrasado: 'Possui fiado vencido',
+            sem_vencimento: 'Vencimento não informado',
           }
 
           return {
             ...cliente,
-            balance,
-            status,
-            info,
+            balance: situacao.saldo / 100,
+            status: situacao.status,
+            info: mensagens[situacao.status],
           }
         })
 
@@ -108,7 +102,9 @@ export default function Customers() {
     }
 
     // O status atrasado ainda depende de uma regra de vencimento.
-    if (filtro === 'atrasado') return false
+    if (filtro === 'atrasado') {
+      return matchNome && c.status === 'atrasado'
+    }
 
     return matchNome
   })
@@ -145,11 +141,10 @@ export default function Customers() {
             <button
               key={f.id}
               onClick={() => setFiltro(f.id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                filtro === f.id
-                  ? 'bg-blue-600 text-white'
-                  : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-              }`}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${filtro === f.id
+                ? 'bg-blue-600 text-white'
+                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
+                }`}
             >
               {f.label}
             </button>
@@ -177,7 +172,12 @@ export default function Customers() {
                     {cliente.name}
                   </p>
 
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <p
+                    className={`text-xs mt-0.5 ${cliente.status === 'atrasado'
+                        ? 'text-red-600 font-semibold'
+                        : 'text-slate-500'
+                      }`}
+                  >
                     {cliente.info}
                   </p>
                 </div>

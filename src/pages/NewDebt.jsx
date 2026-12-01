@@ -1,6 +1,10 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
+import DatePicker from 'react-datepicker'
+import { ptBR } from 'date-fns/locale'
+import { format, parseISO } from 'date-fns'
+import 'react-datepicker/dist/react-datepicker.css'
 
 export default function NewDebt() {
   const navigate = useNavigate()
@@ -380,11 +384,21 @@ export default function NewDebt() {
             4. Data de vencimento
           </label>
 
-          <input
+          <DatePicker
             id="expires-at"
-            type="date"
-            value={dataVencimento}
-            onChange={(e) => setDataVencimento(e.target.value)}
+            selected={
+              dataVencimento ? parseISO(dataVencimento) : null
+            }
+            onChange={(date) =>
+              setDataVencimento(
+                date ? format(date, 'yyyy-MM-dd') : ''
+              )
+            }
+            dateFormat="dd/MM/yyyy"
+            locale={ptBR}
+            placeholderText="DD/MM/AAAA"
+            minDate={new Date()}
+            wrapperClassName="w-full"
             className="h-12 w-full rounded-xl border-[1.5px] border-slate-300 bg-white px-3.5 text-base focus:outline-none focus:border-blue-600"
           />
 
