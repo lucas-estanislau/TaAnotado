@@ -59,26 +59,22 @@ export default function Home() {
           t => t.status === 'active'
         )
 
-        const saldoTotal = ativas.reduce((acc, t) => {
-          return t.type === 'debt'
-            ? acc + Number(t.amount_cents)
-            : acc - Number(t.amount_cents)
-        }, 0)
+        let totalReceivableCentavos = 0
+        let atrasadosCount = 0
 
-        setTotalReceivable(Math.max(0, saldoTotal) / 100)
-
-        // Clientes com fiados vencidos
-        const atrasados = listaClientes.filter(cliente => {
+        for (const cliente of listaClientes) {
           const movimentacoes = ativas.filter(
             t => String(t.customer_id) === String(cliente.id)
           )
-
           const situacao = calcularSituacao(movimentacoes)
+          totalReceivableCentavos += situacao.saldo
+          if (situacao.status === 'atrasado') {
+            atrasadosCount += 1
+          }
+        }
 
-          return situacao.status === 'atrasado'
-        })
-
-        setOverdueCustomersCount(atrasados.length)
+        setTotalReceivable(totalReceivableCentavos / 100)
+        setOverdueCustomersCount(atrasadosCount)
       } catch (error) {
         console.error('Erro ao carregar dados:', error)
       } finally {
@@ -214,9 +210,18 @@ export default function Home() {
 
         {/* Últimas movimentações */}
         <section>
-          <h2 className="text-base font-bold text-slate-900 mb-2.5">
-            Últimas Movimentações
-          </h2>
+          <div className="flex items-center justify-between mb-2.5">
+            <h2 className="text-base font-bold text-slate-900">
+              Últimas Movimentações
+            </h2>
+
+            <Link
+              to="/transactions"
+              className="text-xs font-bold text-blue-600 hover:underline"
+            >
+              Ver todas
+            </Link>
+          </div>
 
           <div className="space-y-2.5">
             {loading ? (
@@ -255,7 +260,7 @@ export default function Home() {
 
                     <div className="flex-1 min-w-0">
                       <b
-                        className={`block text-[15px] font-bold text-slate-900 truncate ${isCancelled ? 'line-through text-slate-500' : ''
+                        className={`block text-[15px] font-bold truncate ${isCancelled ? 'line-through text-slate-500' : 'text-slate-900'
                           }`}
                       >
                         {item.customerName}

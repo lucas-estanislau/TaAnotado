@@ -14,7 +14,7 @@ export default function ReceivePayment() {
   const [salvando, setSalvando] = useState(false)
 
   const [clienteSelecionado, setClienteSelecionado] = useState(null)
-  const [valorRecebido, setValorRecebido] = useState('')
+  const [valorCentavos, setValorCentavos] = useState(0)
   const [erro, setErro] = useState('')
 
   // 1. Busca clientes e transações ativas apenas do usuário logado
@@ -57,13 +57,16 @@ export default function ReceivePayment() {
             .filter((t) => t.customer_id === cliente.id)
             .reduce((acc, t) => {
               return t.type === 'debt'
-                ? acc + t.amount_cents
-                : acc - t.amount_cents
+                ? acc + Number(t.amount_cents)
+                : acc - Number(t.amount_cents)
             }, 0)
+
+          const balanceCents = Math.max(0, saldoCentavos)
 
           return {
             ...cliente,
-            balance: Math.max(0, saldoCentavos) / 100,
+            balanceCents,
+            balance: balanceCents / 100,
           }
         })
 
@@ -76,8 +79,7 @@ export default function ReceivePayment() {
               clientesComSaldo.find(
                 (c) => String(c.id) === String(preselectedId)
               )) ||
-            clientesComSaldo.find((c) => c.balance > 0) ||
-            clientesComSaldo[0] ||
+            clientesComSaldo.find((c) => c.balanceCents > 0) ||
             null
 
           setClienteSelecionado(inicial)
@@ -97,13 +99,34 @@ export default function ReceivePayment() {
     }
   }, [preselectedId])
 
-  const saldoAtual = clienteSelecionado ? clienteSelecionado.balance : 0
-  const valorNum = parseFloat(valorRecebido.replace(',', '.')) || 0
-  const saldoRestante = Math.max(0, saldoAtual - valorNum)
+  const saldoAtualCentavos = clienteSelecionado ? clienteSelecionado.balanceCents : 0
+  const saldoAtual = saldoAtualCentavos / 100
+  const saldoRestante = Math.max(0, saldoAtualCentavos - valorCentavos) / 100
+  const valorExcedeSaldo = Boolean(clienteSelecionado) && valorCentavos > saldoAtualCentavos
+  const botaoDesabilitado =
+    salvando ||
+    carregando ||
+    !clienteSelecionado ||
+    saldoAtualCentavos <= 0 ||
+    valorCentavos <= 0 ||
+    valorExcedeSaldo
+
+  function formatarMoeda(centavos) {
+    return (centavos / 100).toLocaleString('pt-BR', {
+      style: 'currency',
+      currency: 'BRL',
+    })
+  }
+
+  function handleValorChange(e) {
+    const apenasNumeros = e.target.value.replace(/\D/g, '')
+    setValorCentavos(Number(apenasNumeros))
+    if (erro) setErro('')
+  }
 
   const handleQuitarTudo = () => {
     if (clienteSelecionado) {
-      setValorRecebido(clienteSelecionado.balance.toFixed(2))
+      setValorCentavos(clienteSelecionado.balanceCents)
       setErro('')
     }
   }
@@ -116,8 +139,18 @@ export default function ReceivePayment() {
       return
     }
 
-    if (valorNum <= 0) {
+    if (saldoAtualCentavos <= 0) {
+      setErro('Este cliente não possui saldo devedor em aberto.')
+      return
+    }
+
+    if (valorCentavos <= 0) {
       setErro('Informe um valor de pagamento válido.')
+      return
+    }
+
+    if (valorCentavos > saldoAtualCentavos) {
+      setErro('O valor recebido não pode ser maior que o saldo devedor atual.')
       return
     }
 
@@ -134,8 +167,6 @@ export default function ReceivePayment() {
         throw new Error('Usuário não autenticado.')
       }
 
-      const amount_cents = Math.round(valorNum * 100)
-
       // 2. Grava o pagamento diretamente na tabela transactions do Supabase
       const { error: txError } = await supabase
         .from('transactions')
@@ -144,7 +175,7 @@ export default function ReceivePayment() {
             owner_id: user.id,
             customer_id: clienteSelecionado.id,
             type: 'payment',
-            amount_cents,
+            amount_cents: valorCentavos,
             description: 'Pagamento recebido',
             status: 'active',
           },
@@ -162,7 +193,7 @@ export default function ReceivePayment() {
     }
   }
 
-  const clientesDevedores = customers.filter((c) => c.balance > 0)
+  const clientesDevedores = customers.filter((c) => c.balanceCents > 0)
 
   return (
     <div>
@@ -201,7 +232,8 @@ export default function ReceivePayment() {
                   type="button"
                   onClick={() => {
                     setClienteSelecionado(null)
-                    setValorRecebido('')
+                    setValorCentavos(0)
+                    setErro('')
                   }}
                   className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
                 >
@@ -227,6 +259,7 @@ export default function ReceivePayment() {
                   type="button"
                   onClick={() => {
                     setClienteSelecionado(c)
+                    setValorCentavos(0)
                     setErro('')
                   }}
                   className="w-full text-left p-3 hover:bg-slate-50 flex items-center justify-between cursor-pointer"
@@ -249,31 +282,40 @@ export default function ReceivePayment() {
 
         {/* Passo 2: Valor Recebido */}
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
-          <label className="block text-sm font-bold text-slate-800">
+          <label
+            htmlFor="payment-amount"
+            className="block text-sm font-bold text-slate-800"
+          >
             2. Valor Recebido (R$)
           </label>
 
-          <div className="relative">
-            <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-bold text-lg text-slate-400">
-              R$
-            </span>
-            <input
-              type="number"
-              step="0.01"
-              value={valorRecebido}
-              onChange={(e) => {
-                setValorRecebido(e.target.value)
-                setErro('')
-              }}
-              placeholder="0,00"
-              className="w-full h-14 pl-12 pr-4 rounded-xl border border-slate-300 text-2xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
-            />
-          </div>
+          <input
+            id="payment-amount"
+            type="text"
+            inputMode="numeric"
+            value={formatarMoeda(valorCentavos)}
+            onChange={handleValorChange}
+            aria-invalid={valorExcedeSaldo}
+            className={`w-full h-14 px-4 rounded-xl border text-2xl font-bold tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${
+              valorExcedeSaldo
+                ? 'border-red-500 focus:ring-red-500'
+                : 'border-slate-300 focus:ring-emerald-600'
+            }`}
+          />
+
+          {valorExcedeSaldo && (
+            <p
+              role="alert"
+              className="text-sm font-semibold text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-xl"
+            >
+              Valor maior que a dívida. O cliente deve {formatarMoeda(saldoAtualCentavos)}.
+            </p>
+          )}
 
           <button
             type="button"
             onClick={handleQuitarTudo}
-            disabled={!clienteSelecionado || saldoAtual <= 0}
+            disabled={!clienteSelecionado || saldoAtualCentavos <= 0}
             className="w-full h-11 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Quitar tudo
@@ -295,7 +337,7 @@ export default function ReceivePayment() {
 
         <button
           type="submit"
-          disabled={salvando || carregando}
+          disabled={botaoDesabilitado}
           className="w-full h-14 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-base flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         >
           <Check className="w-5 h-5" strokeWidth={2.5} />

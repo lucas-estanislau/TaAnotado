@@ -16,9 +16,6 @@ export default function CustomerDetail() {
   let ativo = true
 
   async function carregarDados() {
-    console.log('Iniciando carregamento do cliente...')
-    console.log('ID recebido pela URL:', id)
-
     setLoading(true)
 
     try {
@@ -26,9 +23,6 @@ export default function CustomerDetail() {
         data: { user },
         error: userError,
       } = await supabase.auth.getUser()
-
-      console.log('Usuário autenticado:', user)
-      console.log('Erro de autenticação:', userError)
 
       if (userError || !user) {
         throw new Error('Usuário não autenticado.')
@@ -40,9 +34,6 @@ export default function CustomerDetail() {
         .eq('id', Number(id))
         .eq('owner_id', user.id)
         .maybeSingle()
-
-      console.log('Cliente retornado:', customer)
-      console.log('Erro na busca do cliente:', customerError)
 
       if (customerError) throw customerError
 
@@ -56,9 +47,6 @@ export default function CustomerDetail() {
         .eq('customer_id', customer.id)
         .eq('owner_id', user.id)
         .order('created_at', { ascending: false })
-
-      console.log('Transações:', txs)
-      console.log('Erro nas transações:', txError)
 
       if (txError) throw txError
 
@@ -170,8 +158,8 @@ export default function CustomerDetail() {
         .filter((t) => t.status === 'active')
         .reduce((acc, t) => {
           return t.type === 'debt'
-            ? acc + t.amount_cents
-            : acc - t.amount_cents
+            ? acc + Number(t.amount_cents)
+            : acc - Number(t.amount_cents)
         }, 0)
 
       setCliente((prev) => ({

@@ -6,7 +6,9 @@ export default function BottomNav() {
 
   const isHome = location.pathname === '/home' || location.pathname === '/new-debt' || location.pathname === '/receive-payment'
   const isCustomers = location.pathname.startsWith('/customers')
-  const isMetrics = location.pathname === '/metrics'
+  const isMetrics =
+    location.pathname === '/metrics' ||
+    location.pathname.startsWith('/transactions')
 
   return (
     <nav className="fixed bottom-0 w-full max-w-[448px] h-[70px] bg-white border-t border-slate-200 flex z-10">

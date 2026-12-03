@@ -21,19 +21,26 @@ async function buscarTransacoes() {
   return data || []
 }
 
-// Calcula o saldo total a receber
+// Calcula o saldo total a receber (somando o saldo em aberto de cada cliente)
 export async function getTotalReceivable() {
   const transactions = await buscarTransacoes()
 
-  const saldo = transactions
+  const saldosPorCliente = transactions
     .filter(t => t.status === 'active')
-    .reduce((total, t) => {
-      return t.type === 'debt'
-        ? total + Number(t.amount_cents)
-        : total - Number(t.amount_cents)
-    }, 0)
+    .reduce((acc, t) => {
+      const key = String(t.customer_id)
+      const delta =
+        t.type === 'debt' ? Number(t.amount_cents) : -Number(t.amount_cents)
+      acc[key] = (acc[key] || 0) + delta
+      return acc
+    }, {})
 
-  return Math.max(0, saldo) / 100
+  const totalCentavos = Object.values(saldosPorCliente).reduce(
+    (sum, saldoCliente) => sum + Math.max(0, saldoCliente),
+    0
+  )
+
+  return totalCentavos / 100
 }
 
 // Busca métricas de um mês específico

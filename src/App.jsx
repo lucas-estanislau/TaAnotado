@@ -8,10 +8,10 @@ import Customers from './pages/Customers'
 import CustomerForm from './pages/CustomerForm'
 import CustomerDetail from './pages/CustomerDetail'
 import Metrics from './pages/Metrics'
+import TransactionHistory from './pages/TransactionHistory'
 import NotFound from './pages/NotFound'
 import BottomNav from './components/BottomNav'
 import ProtectedRoute from './components/ProtectedRoute'
-import { AppDataProvider } from './contexts/AppDataContext'
 
 const ROUTES_WITHOUT_BOTTOM_NAV = ['/login']
 
@@ -24,7 +24,8 @@ function AppLayout() {
     location.pathname.startsWith('/customers') ||
     location.pathname.startsWith('/new-debt') ||
     location.pathname.startsWith('/receive-payment') ||
-    location.pathname.startsWith('/metrics')
+    location.pathname.startsWith('/metrics') ||
+    location.pathname.startsWith('/transactions')
 
   const showBottomNav = !ROUTES_WITHOUT_BOTTOM_NAV.includes(location.pathname) && isInternalRoute
 
@@ -42,11 +43,10 @@ function AppLayout() {
             <Route path="/receive-payment" element={<ReceivePayment />} />
             <Route path="/customers" element={<Customers />} />
             <Route path="/customers/new" element={<CustomerForm />} />
-            <Route path="/customers/edit" element={<CustomerForm />} />
             <Route path="/customers/:id/editar" element={<CustomerForm />} />
-            <Route path="/customers/detail" element={<CustomerDetail />} />
             <Route path="/customers/:id" element={<CustomerDetail />} />
             <Route path="/metrics" element={<Metrics />} />
+            <Route path="/transactions" element={<TransactionHistory />} />
           </Route>
 
           <Route path="*" element={<NotFound />} />
@@ -61,9 +61,7 @@ function AppLayout() {
 function App() {
   return (
     <BrowserRouter>
-      <AppDataProvider>
-        <AppLayout />
-      </AppDataProvider>
+      <AppLayout />
     </BrowserRouter>
   )
 }

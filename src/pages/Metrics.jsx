@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react'
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, History } from 'lucide-react'
 import {
   getTotalReceivable,
   getMonthlyMetrics,
 } from '../services/metricsService'
 
 export default function Metrics() {
-  const [indiceMes, setIndiceMes] = useState(1)
+  const [monthOffset, setMonthOffset] = useState(0)
   const [totalReceivable, setTotalReceivable] = useState(0)
   const [dadosMes, setDadosMes] = useState({
     lancado: 0,
@@ -19,49 +20,64 @@ export default function Metrics() {
   const [loading, setLoading] = useState(true)
 
   const hoje = new Date()
-
-  // Mês anterior e mês atual
-  const MESES = [
-    new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1),
-    new Date(hoje.getFullYear(), hoje.getMonth(), 1),
-  ]
-
-  const mesSelecionado = MESES[indiceMes]
-  const mesAnterior = new Date(
-    mesSelecionado.getFullYear(),
-    mesSelecionado.getMonth() - 1,
+  const mesSelecionado = new Date(
+    hoje.getFullYear(),
+    hoje.getMonth() + monthOffset,
     1
   )
 
   useEffect(() => {
-    async function carregarDados() {
-      setLoading(true)
+    let ativo = true
 
+    async function carregarSaldoTotal() {
       try {
-        const [saldo, metricas, metricasAnteriores] = await Promise.all([
-          getTotalReceivable(),
-          getMonthlyMetrics(
-            mesSelecionado.getFullYear(),
-            mesSelecionado.getMonth() + 1
-          ),
-          getMonthlyMetrics(
-            mesAnterior.getFullYear(),
-            mesAnterior.getMonth() + 1
-          ),
-        ])
-
-        setTotalReceivable(saldo)
-        setDadosMes(metricas)
-        setDadosMesAnterior(metricasAnteriores)
+        const saldo = await getTotalReceivable()
+        if (ativo) setTotalReceivable(saldo)
       } catch (error) {
-        console.error('Erro ao carregar métricas:', error)
-      } finally {
-        setLoading(false)
+        console.error('Erro ao carregar saldo total:', error)
       }
     }
 
-    carregarDados()
-  }, [indiceMes])
+    carregarSaldoTotal()
+
+    return () => {
+      ativo = false
+    }
+  }, [])
+
+  useEffect(() => {
+    let ativo = true
+
+    async function carregarMetricasMes() {
+      setLoading(true)
+
+      const base = new Date()
+      const alvo = new Date(base.getFullYear(), base.getMonth() + monthOffset, 1)
+      const anterior = new Date(alvo.getFullYear(), alvo.getMonth() - 1, 1)
+
+      try {
+        const [metricas, metricasAnteriores] = await Promise.all([
+          getMonthlyMetrics(alvo.getFullYear(), alvo.getMonth() + 1),
+          getMonthlyMetrics(anterior.getFullYear(), anterior.getMonth() + 1),
+        ])
+
+        if (ativo) {
+          setDadosMes(metricas)
+          setDadosMesAnterior(metricasAnteriores)
+        }
+      } catch (error) {
+        console.error('Erro ao carregar métricas:', error)
+      } finally {
+        if (ativo) setLoading(false)
+      }
+    }
+
+    carregarMetricasMes()
+
+    return () => {
+      ativo = false
+    }
+  }, [monthOffset])
 
   const formatBRL = (valor) =>
     valor.toLocaleString('pt-BR', {
@@ -100,8 +116,8 @@ export default function Metrics() {
         <div className="bg-white rounded-xl border border-slate-200 p-2 flex items-center justify-between shadow-xs">
           <button
             type="button"
-            disabled={indiceMes === 0}
-            onClick={() => setIndiceMes(i => Math.max(0, i - 1))}
+            disabled={monthOffset <= -11}
+            onClick={() => setMonthOffset(o => Math.max(-11, o - 1))}
             className="p-2 text-blue-600 disabled:text-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
           >
             <ChevronLeft className="w-5 h-5" />
@@ -113,8 +129,8 @@ export default function Metrics() {
 
           <button
             type="button"
-            disabled={indiceMes === MESES.length - 1}
-            onClick={() => setIndiceMes(i => Math.min(MESES.length - 1, i + 1))}
+            disabled={monthOffset >= 0}
+            onClick={() => setMonthOffset(o => Math.min(0, o + 1))}
             className="p-2 text-blue-600 disabled:text-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
           >
             <ChevronRight className="w-5 h-5" />
@@ -177,6 +193,14 @@ export default function Metrics() {
                   Soma de todos os clientes em aberto
               </span>
             </div>
+
+            <Link
+              to="/transactions"
+              className="w-full h-12 rounded-xl bg-white border-[1.5px] border-blue-600 text-blue-600 font-bold text-sm hover:bg-blue-50 transition-colors flex items-center justify-center gap-2"
+            >
+              <History className="w-4 h-4" />
+              <span>Ver histórico de transações</span>
+            </Link>
           </>
         )}
       </div>
