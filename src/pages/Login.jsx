@@ -254,12 +254,7 @@ export default function Login() {
             <div className="mt-3 mb-[18px] text-right">
               <button
                 type="button"
-                onClick={() =>
-                  setMensagem({
-                    tipo: "sucesso",
-                    texto: "Recuperação de senha simulada (sem integração).",
-                  })
-                }
+                onClick={() => navigate('/forgot-password')}
                 className="text-sm font-semibold text-blue-600 hover:underline"
               >
                 Esqueci a senha

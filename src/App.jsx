@@ -12,6 +12,8 @@ import TransactionHistory from './pages/TransactionHistory'
 import NotFound from './pages/NotFound'
 import BottomNav from './components/BottomNav'
 import ProtectedRoute from './components/ProtectedRoute'
+import ForgotPassword from './pages/ForgotPassword'
+import ResetPassword from './pages/ResetPassword'
 
 const ROUTES_WITHOUT_BOTTOM_NAV = ['/login']
 
@@ -35,6 +37,8 @@ function AppLayout() {
       <div className={`w-full max-w-[448px] min-h-screen bg-slate-50 shadow-lg relative ${showBottomNav ? 'pb-[92px]' : ''}`}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
 
           <Route element={<ProtectedRoute />}>
             <Route path="/" element={<Navigate to="/home" replace />} />
