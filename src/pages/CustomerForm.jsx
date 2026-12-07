@@ -21,6 +21,29 @@ function formatarTelefone(valor) {
   return `(${numeros.slice(0, 2)}) ${numeros.slice(2, 7)}-${numeros.slice(7)}`
 }
 
+// Formata o valor digitado como moeda brasileira
+function formatarMoeda(valor) {
+  const numeros = String(valor).replace(/\D/g, '')
+
+  if (!numeros) return ''
+
+  const valorNumerico = Number(numeros) / 100
+
+  return valorNumerico.toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  })
+}
+
+// Converte o valor formatado para número
+function converterMoedaParaNumero(valor) {
+  const numeros = String(valor).replace(/\D/g, '')
+
+  if (!numeros) return 0
+
+  return Number(numeros) / 100
+}
+
 export default function CustomerForm() {
   const navigate = useNavigate()
   const { id } = useParams()
@@ -28,10 +51,14 @@ export default function CustomerForm() {
 
   const [nome, setNome] = useState('')
   const [telefone, setTelefone] = useState('')
+  const [maxAvailable, setMaxAvailable] = useState('')
   const [observacoes, setObservacoes] = useState('')
+
   const [erroNome, setErroNome] = useState('')
   const [erroTelefone, setErroTelefone] = useState('')
+  const [erroMaxAvailable, setErroMaxAvailable] = useState('')
   const [erroGeral, setErroGeral] = useState('')
+
   const [carregando, setCarregando] = useState(isEdicao)
   const [salvando, setSalvando] = useState(false)
 
@@ -56,7 +83,7 @@ export default function CustomerForm() {
 
         const { data, error } = await supabase
           .from('customers')
-          .select('id, name, phone, notes')
+          .select('id, name, phone, notes, max_available')
           .eq('id', id)
           .eq('owner_id', user.id)
           .single()
@@ -66,6 +93,16 @@ export default function CustomerForm() {
         if (ativo) {
           setNome(data.name || '')
           setTelefone(formatarTelefone(data.phone || ''))
+
+          setMaxAvailable(
+            data.max_available == null
+              ? ''
+              : Number(data.max_available).toLocaleString('pt-BR', {
+                  style: 'currency',
+                  currency: 'BRL',
+                })
+          )
+
           setObservacoes((data.notes || '').slice(0, LIMITE_OBSERVACOES))
         }
       } catch (err) {
@@ -96,7 +133,14 @@ export default function CustomerForm() {
 
     setErroNome('')
     setErroTelefone('')
+    setErroMaxAvailable('')
     setErroGeral('')
+
+    // Valida o limite máximo disponível
+    if (!maxAvailable.trim()) {
+      setErroMaxAvailable('O limite máximo disponível é obrigatório.')
+      return
+    }
 
     const numerosTelefone = telefone.replace(/\D/g, '')
 
@@ -119,14 +163,19 @@ export default function CustomerForm() {
 
       const observacoesLimpa = observacoes.trim().slice(0, LIMITE_OBSERVACOES)
 
+      // Converte o limite formatado para número
+      const limiteNumerico = converterMoedaParaNumero(maxAvailable)
+
+      // Dados utilizados tanto na criação quanto na edição
       const dadosCliente = {
         name: nome.trim(),
-        phone: telefone.trim() || null,
-        notes: observacoes.trim() || null,
+        phone: numerosTelefone || null,
+        notes: observacoesLimpa || null,
+        max_available: limiteNumerico,
       }
 
       if (isEdicao) {
-        // Atualiza o cliente diretamente no Supabase
+        // Atualiza os dados do cliente, incluindo o limite máximo
         const { data, error } = await supabase
           .from('customers')
           .update(dadosCliente)
@@ -143,7 +192,7 @@ export default function CustomerForm() {
 
         navigate(`/customers/${data.id}`)
       } else {
-        // Cadastra um novo cliente diretamente no Supabase
+        // Cadastra um novo cliente
         const { data, error } = await supabase
           .from('customers')
           .insert({
@@ -227,10 +276,11 @@ export default function CustomerForm() {
             placeholder="Digite o nome do cliente"
             aria-required="true"
             aria-invalid={!!erroNome}
-            className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${erroNome
-              ? 'border-red-500'
-              : 'border-slate-300 focus:border-blue-600'
-              }`}
+            className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+              erroNome
+                ? 'border-red-500'
+                : 'border-slate-300 focus:border-blue-600'
+            }`}
           />
 
           {erroNome && (
@@ -261,10 +311,11 @@ export default function CustomerForm() {
             }}
             maxLength={15}
             aria-invalid={!!erroTelefone}
-            className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${erroTelefone
+            className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+              erroTelefone
                 ? 'border-red-500'
                 : 'border-slate-300 focus:border-blue-600'
-              }`}
+            }`}
           />
 
           {erroTelefone && (
@@ -272,6 +323,46 @@ export default function CustomerForm() {
               {erroTelefone}
             </p>
           )}
+
+          {/* Limite máximo disponível */}
+          <label
+            htmlFor="maxAvailable"
+            className="mt-3.5 mb-1.5 block text-sm font-semibold text-slate-900"
+          >
+            Limite máximo disponível
+            <span className="text-red-500"> *</span>
+          </label>
+
+          <input
+            id="maxAvailable"
+            type="text"
+            inputMode="numeric"
+            required
+            disabled={carregando || salvando}
+            placeholder="R$ 0,00"
+            value={maxAvailable}
+            onChange={(e) => {
+              setMaxAvailable(formatarMoeda(e.target.value))
+              if (erroMaxAvailable) setErroMaxAvailable('')
+            }}
+            aria-required="true"
+            aria-invalid={!!erroMaxAvailable}
+            className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+              erroMaxAvailable
+                ? 'border-red-500'
+                : 'border-slate-300 focus:border-blue-600'
+            }`}
+          />
+
+          {erroMaxAvailable && (
+            <p role="alert" className="mt-1 text-sm text-red-500">
+              {erroMaxAvailable}
+            </p>
+          )}
+
+          <p className="mt-1 text-xs text-slate-500">
+            Defina o valor máximo que esse cliente pode comprar fiado.
+          </p>
 
           {/* Observações */}
           <label
