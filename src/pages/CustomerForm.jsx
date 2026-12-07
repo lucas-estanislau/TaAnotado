@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, UserPlus } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
+const LIMITE_OBSERVACOES = 300
+
 function formatarTelefone(valor) {
   const numeros = valor.replace(/\D/g, '').slice(0, 11)
 
@@ -64,7 +66,7 @@ export default function CustomerForm() {
         if (ativo) {
           setNome(data.name || '')
           setTelefone(formatarTelefone(data.phone || ''))
-          setObservacoes(data.notes || '')
+          setObservacoes((data.notes || '').slice(0, LIMITE_OBSERVACOES))
         }
       } catch (err) {
         console.error('Erro ao carregar cliente:', err)
@@ -114,6 +116,8 @@ export default function CustomerForm() {
       if (userError || !user) {
         throw new Error('Usuário não autenticado.')
       }
+
+      const observacoesLimpa = observacoes.trim().slice(0, LIMITE_OBSERVACOES)
 
       const dadosCliente = {
         name: nome.trim(),
@@ -284,9 +288,14 @@ export default function CustomerForm() {
             disabled={carregando || salvando}
             placeholder="Adicione alguma observação"
             value={observacoes}
+            maxLength={LIMITE_OBSERVACOES}
             onChange={(e) => setObservacoes(e.target.value)}
             className="w-full rounded-xl border-[1.5px] border-slate-300 bg-white px-3.5 py-2.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
           />
+
+          <p className="mt-1 text-right text-xs font-medium text-slate-500 tabular-nums">
+            {observacoes.length}/{LIMITE_OBSERVACOES}
+          </p>
 
           {/* Botão de salvar */}
           <button
