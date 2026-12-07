@@ -6,10 +6,49 @@ import {
   ArrowUp,
   ArrowDown,
   CircleAlert,
+  CalendarDays,
 } from 'lucide-react'
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { calcularSituacao } from '../services/overdueStatus'
+
+function formatarDataGrupo(dateKey) {
+  const [dia, mes, ano] = dateKey.split('/').map(Number)
+  const data = new Date(ano, mes - 1, dia)
+
+  const hoje = new Date()
+  const ontem = new Date()
+  ontem.setDate(ontem.getDate() - 1)
+
+  const dataFormatada = data.toLocaleDateString('pt-BR', {
+    day: 'numeric',
+    month: 'long',
+    ...(ano !== hoje.getFullYear() ? { year: 'numeric' } : {}),
+  })
+
+  if (dateKey === hoje.toLocaleDateString('pt-BR')) {
+    return `Hoje, ${dataFormatada}`
+  }
+
+  if (dateKey === ontem.toLocaleDateString('pt-BR')) {
+    return `Ontem, ${dataFormatada}`
+  }
+
+  return dataFormatada
+}
+
+function formatarVencimento(valor) {
+  if (!valor) return ''
+
+  const [ano, mes, dia] = valor.slice(0, 10).split('-').map(Number)
+  const data = new Date(ano, mes - 1, dia)
+
+  return data.toLocaleDateString('pt-BR', {
+    day: 'numeric',
+    month: 'long',
+    ...(ano !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+  })
+}
 
 export default function Home() {
   const navigate = useNavigate()
@@ -102,20 +141,13 @@ export default function Home() {
 
       const dataObj = new Date(t.created_at)
 
-      const dataFormatada = dataObj.toLocaleDateString('pt-BR', {
-        day: '2-digit',
-        month: '2-digit',
-      })
-
-      const horaFormatada = dataObj.toLocaleTimeString('pt-BR', {
-        hour: '2-digit',
-        minute: '2-digit',
-      })
-
       return {
         ...t,
         customerName: cliente ? cliente.name : 'Cliente',
-        subtitle: `${t.type === 'debt' ? 'Compra' : 'Pagamento'} • ${dataFormatada}, ${horaFormatada}`,
+        dateKey: dataObj.toLocaleDateString('pt-BR'),
+        subtitle: t.type === 'debt'
+          ? 'Compra a fiado'
+          : 'Pagamento recebido',
         amountFormatted: (Number(t.amount_cents) / 100).toLocaleString(
           'pt-BR',
           {
@@ -125,6 +157,17 @@ export default function Home() {
         ),
       }
     })
+
+  // Agrupar movimentações por data
+  const groupedTransactions = recentTransactions.reduce((groups, item) => {
+    if (!groups[item.dateKey]) {
+      groups[item.dateKey] = []
+    }
+
+    groups[item.dateKey].push(item)
+
+    return groups
+  }, {})
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -238,49 +281,108 @@ export default function Home() {
                 const isCancelled = item.status === 'cancelled'
 
                 return (
-                  <div
-                    key={item.id}
-                    className={`bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs flex items-center gap-3 ${isCancelled ? 'opacity-60 bg-slate-50' : ''
-                      }`}
-                  >
-                    <div
-                      className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${isCancelled
-                        ? 'bg-slate-200 text-slate-500'
-                        : isDebt
-                          ? 'bg-red-100 text-red-600'
-                          : 'bg-green-100 text-green-600'
-                        }`}
-                    >
-                      {isDebt ? (
-                        <ArrowUp size={20} strokeWidth={2.5} />
-                      ) : (
-                        <ArrowDown size={20} strokeWidth={2.5} />
-                      )}
-                    </div>
+                  <div className="space-y-4">
+                    {loading ? (
+                      <p className="text-center text-sm text-slate-400 py-6">
+                        Carregando movimentações...
+                      </p>
+                    ) : recentTransactions.length === 0 ? (
+                      <p className="text-center text-sm text-slate-400 py-6">
+                        Nenhuma movimentação registrada ainda.
+                      </p>
+                    ) : (
+                      Object.entries(groupedTransactions).map(([dateKey, items]) => (
+                        <div key={dateKey} className="space-y-2">
 
-                    <div className="flex-1 min-w-0">
-                      <b
-                        className={`block text-[15px] font-bold truncate ${isCancelled ? 'line-through text-slate-500' : 'text-slate-900'
-                          }`}
-                      >
-                        {item.customerName}
-                      </b>
+                          {/* Separador cronológico */}
+                          <p className="text-xs font-semibold text-slate-500 px-1">
+                            {formatarDataGrupo(dateKey)}
+                          </p>
 
-                      <span className="text-[13px] text-slate-500">
-                        {item.subtitle} {isCancelled ? '(CANCELADO)' : ''}
-                      </span>
-                    </div>
+                          {items.map(item => {
+                            const isDebt = item.type === 'debt'
+                            const isCancelled = item.status === 'cancelled'
 
-                    <span
-                      className={`font-bold tabular-nums text-[15px] ${isCancelled
-                        ? 'line-through text-slate-400'
-                        : isDebt
-                          ? 'text-red-600'
-                          : 'text-green-600'
-                        }`}
-                    >
-                      {item.amountFormatted}
-                    </span>
+                            return (
+                              <div
+                                key={item.id}
+                                className={`border border-slate-200 rounded-xl overflow-hidden shadow-xs ${isCancelled
+                                    ? 'opacity-60 bg-slate-50'
+                                    : 'bg-white'
+                                  }`}
+                              >
+
+                                {/* Informações principais */}
+                                <div className="p-3.5 flex items-center gap-3">
+
+                                  {/* Ícone da movimentação */}
+                                  <div
+                                    className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${isCancelled
+                                        ? 'bg-slate-200 text-slate-500'
+                                        : isDebt
+                                          ? 'bg-red-100 text-red-600'
+                                          : 'bg-green-100 text-green-600'
+                                      }`}
+                                  >
+                                    {isDebt ? (
+                                      <ArrowUp size={20} strokeWidth={2.5} />
+                                    ) : (
+                                      <ArrowDown size={20} strokeWidth={2.5} />
+                                    )}
+                                  </div>
+
+                                  {/* Nome e tipo da movimentação */}
+                                  <div className="flex-1 min-w-0">
+                                    <b
+                                      className={`block text-[15px] font-bold truncate ${isCancelled
+                                          ? 'line-through text-slate-500'
+                                          : 'text-slate-900'
+                                        }`}
+                                    >
+                                      {item.customerName}
+                                    </b>
+
+                                    <span className="text-[13px] text-slate-500">
+                                      {item.subtitle}
+                                      {isCancelled && ' (CANCELADO)'}
+                                    </span>
+                                  </div>
+
+                                  {/* Valor */}
+                                  <span
+                                    className={`font-bold tabular-nums text-[15px] shrink-0 ${isCancelled
+                                        ? 'line-through text-slate-400'
+                                        : isDebt
+                                          ? 'text-red-600'
+                                          : 'text-green-600'
+                                      }`}
+                                  >
+                                    {item.amountFormatted}
+                                  </span>
+                                </div>
+
+                                {/* Faixa de vencimento */}
+                                {isDebt && item.expires_at && !isCancelled && (
+                                  <div className="bg-slate-100 px-3.5 py-2 flex items-center gap-2">
+                                    <CalendarDays
+                                      size={15}
+                                      className="text-slate-500 shrink-0"
+                                    />
+
+                                    <span className="text-xs text-slate-600">
+                                      Vencimento em{' '}
+                                      <strong className="font-semibold text-slate-700">
+                                        {formatarVencimento(item.expires_at)}
+                                      </strong>
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            )
+                          })}
+                        </div>
+                      ))
+                    )}
                   </div>
                 )
               })
