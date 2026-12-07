@@ -28,6 +28,7 @@ export default function CustomerDetail() {
   const [transactions, setTransactions] = useState([])
   const [loading, setLoading] = useState(true)
   const [expandedTransactions, setExpandedTransactions] = useState([])
+  const [notesExpanded, setNotesExpanded] = useState(false)
 
   function toggleTransaction(transactionId) {
     setExpandedTransactions(prev =>
@@ -255,12 +256,29 @@ export default function CustomerDetail() {
               })}
             </p>
           </div>
-
+          
+            
           {cliente.notes && (
-            <p className="text-xs text-slate-500 mt-2 bg-slate-50 p-2 rounded-lg">
-              Obs: {cliente.notes}
-            </p>
+            <div className="mt-2 bg-slate-50 p-2.5 rounded-lg">
+              <p className="text-xs text-slate-500 break-words whitespace-pre-line">
+                <strong className="font-semibold text-slate-600">Obs:</strong>{' '}
+                {notesExpanded || cliente.notes.length <= 60
+                  ? cliente.notes
+                  : `${cliente.notes.slice(0, 60)}...`}
+              </p>
+
+              {cliente.notes.length > 60 && (
+                <button
+                  type="button"
+                  onClick={() => setNotesExpanded((prev) => !prev)}
+                  className="mt-1 text-xs font-semibold text-blue-600 hover:underline cursor-pointer"
+                >
+                  {notesExpanded ? 'Ver menos' : 'Ver mais'}
+                </button>
+              )}
+            </div>
           )}
+
         </div>
 
         {/* Botões de Ação */}
