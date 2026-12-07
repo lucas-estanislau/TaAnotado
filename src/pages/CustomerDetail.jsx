@@ -1,7 +1,22 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Plus, DollarSign } from 'lucide-react'
+import {
+  ArrowLeft,
+  Plus,
+  DollarSign,
+  ArrowUp,
+  ArrowDown,
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  XCircle,
+} from 'lucide-react'
 import { supabase } from '../lib/supabase'
+import {
+  formatarDataGrupo,
+  formatarVencimento,
+  agruparPorData,
+} from '../utils/dateUtils'
 
 export default function CustomerDetail() {
   const navigate = useNavigate()
@@ -10,80 +25,89 @@ export default function CustomerDetail() {
   const [cliente, setCliente] = useState(null)
   const [transactions, setTransactions] = useState([])
   const [loading, setLoading] = useState(true)
+  const [expandedTransactions, setExpandedTransactions] = useState([])
+
+  function toggleTransaction(transactionId) {
+    setExpandedTransactions(prev =>
+      prev.includes(transactionId)
+        ? prev.filter(id => id !== transactionId)
+        : [...prev, transactionId]
+    )
+  }
 
   // Busca cliente e transações diretamente no Supabase
   useEffect(() => {
-  let ativo = true
+    let ativo = true
 
-  async function carregarDados() {
-    setLoading(true)
+    async function carregarDados() {
+      setLoading(true)
 
-    try {
-      const {
-        data: { user },
-        error: userError,
-      } = await supabase.auth.getUser()
+      try {
+        const {
+          data: { user },
+          error: userError,
+        } = await supabase.auth.getUser()
 
-      if (userError || !user) {
-        throw new Error('Usuário não autenticado.')
+        if (userError || !user) {
+          throw new Error('Usuário não autenticado.')
+        }
+
+        const { data: customer, error: customerError } = await supabase
+          .from('customers')
+          .select('*')
+          .eq('id', Number(id))
+          .eq('owner_id', user.id)
+          .maybeSingle()
+
+        if (customerError) throw customerError
+
+        if (!customer) {
+          throw new Error('Nenhum cliente encontrado para esse ID e usuário.')
+        }
+
+        const { data: txs, error: txError } = await supabase
+          .from('transactions')
+          .select('*')
+          .eq('customer_id', customer.id)
+          .eq('owner_id', user.id)
+          .order('created_at', { ascending: false })
+
+        if (txError) throw txError
+
+        if (!ativo) return
+
+        const saldoCentavos = (txs || [])
+          .filter((t) => t.status === 'active')
+          .reduce((acc, t) => {
+            return t.type === 'debt'
+              ? acc + Number(t.amount_cents)
+              : acc - Number(t.amount_cents)
+          }, 0)
+
+        setCliente({
+          ...customer,
+          balance: Math.max(0, saldoCentavos) / 100,
+        })
+
+        setTransactions(txs || [])
+      } catch (err) {
+        console.error('Erro ao carregar dados:', err)
+
+        if (ativo) {
+          setCliente(null)
+          setTransactions([])
+        }
+      } finally {
+        if (ativo) setLoading(false)
       }
-
-      const { data: customer, error: customerError } = await supabase
-        .from('customers')
-        .select('*')
-        .eq('id', Number(id))
-        .eq('owner_id', user.id)
-        .maybeSingle()
-
-      if (customerError) throw customerError
-
-      if (!customer) {
-        throw new Error('Nenhum cliente encontrado para esse ID e usuário.')
-      }
-
-      const { data: txs, error: txError } = await supabase
-        .from('transactions')
-        .select('*')
-        .eq('customer_id', customer.id)
-        .eq('owner_id', user.id)
-        .order('created_at', { ascending: false })
-
-      if (txError) throw txError
-
-      if (!ativo) return
-
-      const saldoCentavos = (txs || [])
-        .filter((t) => t.status === 'active')
-        .reduce((acc, t) => {
-          return t.type === 'debt'
-            ? acc + Number(t.amount_cents)
-            : acc - Number(t.amount_cents)
-        }, 0)
-
-      setCliente({
-        ...customer,
-        balance: Math.max(0, saldoCentavos) / 100,
-      })
-
-      setTransactions(txs || [])
-    } catch (err) {
-      console.error('Erro ao carregar dados:', err)
-
-      if (ativo) {
-        setCliente(null)
-        setTransactions([])
-      }
-    } finally {
-      if (ativo) setLoading(false)
     }
-  }
 
-  carregarDados()
+    carregarDados()
 
-  return () => {
-    ativo = false
-  }
-}, [id])
+    return () => {
+      ativo = false
+    }
+  }, [id])
 
   if (loading) {
     return (
@@ -113,6 +137,8 @@ export default function CustomerDetail() {
 
   // Histórico de lançamentos do cliente
   const historico = transactions
+
+  const groupedTransactions = agruparPorData(historico)
 
   const saldoAtual = cliente.balance
 
@@ -246,87 +272,170 @@ export default function CustomerDetail() {
             Histórico de Lançamentos
           </h2>
 
-          <div className="space-y-2.5">
+          <div className="space-y-4">
             {historico.length === 0 ? (
               <p className="text-center text-sm text-slate-400 py-6">
                 Nenhum lançamento para este cliente.
               </p>
             ) : (
-              historico.map((item) => {
-                const isCompra = item.type === 'debt'
-                const valorReais = item.amount_cents / 100
+              Object.entries(groupedTransactions).map(([dateKey, items]) => (
+                <div key={dateKey} className="space-y-2">
 
-                const dt = new Date(item.created_at)
+                  {/* Separador cronológico */}
+                  <p className="text-xs font-semibold text-slate-500 px-1">
+                    {formatarDataGrupo(dateKey)}
+                  </p>
 
-                const dataFormatada = dt.toLocaleDateString('pt-BR', {
-                  day: '2-digit',
-                  month: '2-digit',
-                })
+                  {items.map(item => {
+                    const isCompra = item.type === 'debt'
+                    const isCancelled = item.status === 'cancelled'
+                    const isExpanded = expandedTransactions.includes(item.id)
 
-                if (item.status === 'cancelled') {
-                  return (
-                    <div
-                      key={item.id}
-                      className="bg-slate-100 rounded-xl border border-slate-200 p-3.5 flex items-center justify-between opacity-75"
-                    >
-                      <div>
-                        <p className="text-xs font-semibold text-slate-500 line-through">
-                          {isCompra ? 'Compra' : 'Pagamento'} (CANCELADO) • {dataFormatada}
-                        </p>
+                    const dt = new Date(item.created_at)
 
-                        <p className="text-xs text-slate-400 line-through mt-0.5">
-                          {item.description || 'Sem descrição'}
-                        </p>
-                      </div>
+                    const valorFormatado = (
+                      Number(item.amount_cents) / 100
+                    ).toLocaleString('pt-BR', {
+                      style: 'currency',
+                      currency: 'BRL',
+                    })
 
-                      <span className="text-sm font-semibold text-slate-400 line-through tabular-nums">
-                        R$ {valorReais.toFixed(2).replace('.', ',')}
-                      </span>
-                    </div>
-                  )
-                }
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-xl border border-slate-200 overflow-hidden shadow-xs ${isCancelled ? 'bg-slate-50 opacity-75' : 'bg-white'
+                          }`}
+                      >
 
-                return (
-                  <div
-                    key={item.id}
-                    className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900">
-                          {isCompra ? 'Compra' : 'Pagamento'}{' '}
-                          <span className="font-normal text-xs text-slate-500">
-                            • {dataFormatada}
+                        {/* Cabeçalho do lançamento */}
+                        <button
+                          type="button"
+                          onClick={() => toggleTransaction(item.id)}
+                          aria-expanded={isExpanded}
+                          className="w-full flex items-center gap-2 p-3.5 cursor-pointer text-left hover:bg-slate-50 transition-colors"
+                        >
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-bold ${isCancelled
+                                ? 'bg-slate-200 text-slate-500 line-through'
+                                : isCompra
+                                  ? 'bg-red-100 text-red-700'
+                                  : 'bg-emerald-100 text-emerald-700'
+                              }`}
+                          >
+                            {isCompra ? (
+                              <ArrowUp size={13} />
+                            ) : (
+                              <ArrowDown size={13} />
+                            )}
+
+                            {isCompra ? 'Compra a fiado' : 'Pagamento'}
                           </span>
-                        </p>
 
-                        {item.description && (
-                          <p className="text-xs text-slate-600 mt-0.5">
-                            {item.description}
-                          </p>
+                          <span
+                            className={`ml-auto font-bold text-sm tabular-nums ${isCancelled
+                                ? 'text-slate-400 line-through'
+                                : isCompra
+                                  ? 'text-red-600'
+                                  : 'text-emerald-600'
+                              }`}
+                          >
+                            {valorFormatado}
+                          </span>
+
+                          {isExpanded ? (
+                            <ChevronUp
+                              size={17}
+                              className="text-slate-400 shrink-0"
+                            />
+                          ) : (
+                            <ChevronDown
+                              size={17}
+                              className="text-slate-400 shrink-0"
+                            />
+                          )}
+                        </button>
+
+                        {/* Faixa de vencimento */}
+                        {isCompra && item.expires_at && !isCancelled && (
+                          <div className="bg-slate-100 px-3.5 py-2 flex items-center gap-2">
+                            <CalendarDays
+                              size={15}
+                              className="text-slate-500 shrink-0"
+                            />
+
+                            <span className="text-xs text-slate-600">
+                              Vencimento em{' '}
+                              <strong className="font-semibold text-slate-700">
+                                {formatarVencimento(item.expires_at)}
+                              </strong>
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Identificação de lançamento cancelado */}
+                        {isCancelled && (
+                          <div className="bg-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-500">
+                            Lançamento cancelado
+                          </div>
+                        )}
+
+                        {/* Detalhes expansíveis */}
+                        {isExpanded && (
+                          <div className="border-t border-slate-100 p-3.5 space-y-3">
+
+                            <div className="flex justify-between gap-3 text-sm">
+                              <span className="text-slate-500">
+                                Data do lançamento
+                              </span>
+
+                              <span className="text-slate-700 font-medium">
+                                {dt.toLocaleDateString('pt-BR')}
+                              </span>
+                            </div>
+
+                            <div className="flex justify-between gap-3 text-sm">
+                              <span className="text-slate-500">
+                                Horário
+                              </span>
+
+                              <span className="text-slate-700 font-medium">
+                                {dt.toLocaleTimeString('pt-BR', {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </span>
+                            </div>
+
+                            <div className="text-sm">
+                              <span className="text-slate-500">
+                                Descrição
+                              </span>
+
+                              <p className="text-slate-700 mt-1 break-words">
+                                {item.description || 'Sem descrição'}
+                              </p>
+                            </div>
+
+                            {/* Botão de cancelamento */}
+                            {!isCancelled && (
+                              <div className="pt-3 border-t border-slate-100">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCancelarLancamento(item.id)}
+                                  className="w-full min-h-11 px-3 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                                >
+                                  <XCircle size={17} />
+                                  Cancelar lançamento
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         )}
                       </div>
-
-                      <span
-                        className={`font-bold text-sm tabular-nums ${
-                          isCompra ? 'text-red-600' : 'text-emerald-600'
-                        }`}
-                      >
-                        R$ {valorReais.toFixed(2).replace('.', ',')}
-                      </span>
-                    </div>
-
-                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex justify-end">
-                      <button
-                        onClick={() => handleCancelarLancamento(item.id)}
-                        className="text-xs text-red-600 hover:text-red-700 font-medium cursor-pointer"
-                      >
-                        Cancelar lançamento
-                      </button>
-                    </div>
-                  </div>
-                )
-              })
+                    )
+                  })}
+                </div>
+              ))
             )}
           </div>
         </section>
