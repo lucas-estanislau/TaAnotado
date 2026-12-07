@@ -3,6 +3,22 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeft, UserPlus } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
+function formatarTelefone(valor) {
+  const numeros = valor.replace(/\D/g, '').slice(0, 11)
+
+  if (!numeros.length) return ''
+
+  if (numeros.length <= 2) {
+    return `(${numeros}`
+  }
+
+  if (numeros.length <= 7) {
+    return `(${numeros.slice(0, 2)}) ${numeros.slice(2)}`
+  }
+
+  return `(${numeros.slice(0, 2)}) ${numeros.slice(2, 7)}-${numeros.slice(7)}`
+}
+
 export default function CustomerForm() {
   const navigate = useNavigate()
   const { id } = useParams()
@@ -12,6 +28,7 @@ export default function CustomerForm() {
   const [telefone, setTelefone] = useState('')
   const [observacoes, setObservacoes] = useState('')
   const [erroNome, setErroNome] = useState('')
+  const [erroTelefone, setErroTelefone] = useState('')
   const [erroGeral, setErroGeral] = useState('')
   const [carregando, setCarregando] = useState(isEdicao)
   const [salvando, setSalvando] = useState(false)
@@ -46,7 +63,7 @@ export default function CustomerForm() {
 
         if (ativo) {
           setNome(data.name || '')
-          setTelefone(data.phone || '')
+          setTelefone(formatarTelefone(data.phone || ''))
           setObservacoes(data.notes || '')
         }
       } catch (err) {
@@ -76,7 +93,16 @@ export default function CustomerForm() {
     }
 
     setErroNome('')
+    setErroTelefone('')
     setErroGeral('')
+
+    const numerosTelefone = telefone.replace(/\D/g, '')
+
+    if (numerosTelefone && !/^[1-9]\d9\d{8}$/.test(numerosTelefone)) {
+      setErroTelefone('Informe um número de celular válido com DDD.')
+      return
+    }
+
     setSalvando(true)
 
     try {
@@ -197,11 +223,10 @@ export default function CustomerForm() {
             placeholder="Digite o nome do cliente"
             aria-required="true"
             aria-invalid={!!erroNome}
-            className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${
-              erroNome
-                ? 'border-red-500'
-                : 'border-slate-300 focus:border-blue-600'
-            }`}
+            className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${erroNome
+              ? 'border-red-500'
+              : 'border-slate-300 focus:border-blue-600'
+              }`}
           />
 
           {erroNome && (
@@ -222,12 +247,27 @@ export default function CustomerForm() {
           <input
             id="phone"
             type="tel"
+            inputMode="numeric"
             disabled={carregando || salvando}
             placeholder="(84) 99999-9999"
             value={telefone}
-            onChange={(e) => setTelefone(e.target.value)}
-            className="h-12 w-full rounded-xl border-[1.5px] border-slate-300 bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+            onChange={(e) => {
+              setTelefone(formatarTelefone(e.target.value))
+              if (erroTelefone) setErroTelefone('')
+            }}
+            maxLength={15}
+            aria-invalid={!!erroTelefone}
+            className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${erroTelefone
+                ? 'border-red-500'
+                : 'border-slate-300 focus:border-blue-600'
+              }`}
           />
+
+          {erroTelefone && (
+            <p role="alert" className="mt-1 text-sm text-red-500">
+              {erroTelefone}
+            </p>
+          )}
 
           {/* Observações */}
           <label
