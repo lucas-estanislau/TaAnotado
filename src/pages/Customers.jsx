@@ -1,16 +1,73 @@
 
 import { useState, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { Plus, Search } from 'lucide-react'
+import {
+  Plus,
+  Search,
+  CircleAlert,
+  Clock,
+  CircleCheck,
+  CalendarDays,
+  ChevronRight,
+} from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { calcularSituacao } from '../services/overdueStatus'
+import { formatarVencimento } from '../utils/dateUtils'
 
 const FILTROS = [
-  { id: 'todos', label: 'Todos' },
-  { id: 'em_aberto', label: 'Em Aberto' },
-  { id: 'atrasado', label: 'Atrasado' },
-  { id: 'pago', label: 'Pago' },
+  {
+    id: 'atrasado',
+    label: 'Em atraso',
+    icon: CircleAlert,
+    estilo: 'bg-red-50 text-red-700 border-red-200',
+    ativo: 'ring-2 ring-red-500',
+  },
+  {
+    id: 'em_aberto',
+    label: 'No prazo',
+    icon: Clock,
+    estilo: 'bg-amber-50 text-amber-700 border-amber-200',
+    ativo: 'ring-2 ring-amber-500',
+  },
+  {
+    id: 'pago',
+    label: 'Sem pendências',
+    icon: CircleCheck,
+    estilo: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    ativo: 'ring-2 ring-emerald-500',
+  },
 ]
+
+const ESTILOS_STATUS = {
+  atrasado: {
+    label: 'ATRASADO',
+    card: 'bg-red-50 border-red-200 border-l-red-600',
+    badge: 'bg-red-100 text-red-700',
+    valor: 'text-red-600',
+    info: 'text-red-600',
+  },
+  em_aberto: {
+    label: 'NO PRAZO',
+    card: 'bg-white border-slate-200 border-l-amber-500',
+    badge: 'bg-amber-100 text-amber-700',
+    valor: 'text-slate-900',
+    info: 'text-slate-600',
+  },
+  pago: {
+    label: 'SEM PENDÊNCIAS',
+    card: 'bg-white border-slate-200 border-l-emerald-500',
+    badge: 'bg-emerald-100 text-emerald-700',
+    valor: 'text-emerald-600',
+    info: 'text-slate-500',
+  },
+  sem_vencimento: {
+    label: 'SEM VENCIMENTO',
+    card: 'bg-white border-slate-200 border-l-slate-400',
+    badge: 'bg-slate-100 text-slate-600',
+    valor: 'text-slate-900',
+    info: 'text-slate-500',
+  },
+}
 
 export default function Customers() {
   const navigate = useNavigate()
@@ -59,18 +116,13 @@ export default function Customers() {
 
           const situacao = calcularSituacao(lancamentos)
 
-          const mensagens = {
-            pago: 'Sem pendências',
-            em_aberto: 'Pagamento no prazo',
-            atrasado: 'Possui fiado vencido',
-            sem_vencimento: 'Vencimento não informado',
-          }
-
           return {
             ...cliente,
             balance: situacao.saldo / 100,
             status: situacao.status,
-            info: mensagens[situacao.status],
+            proximoVencimento: situacao.proximoVencimento,
+            vencimentoMaisAntigo: situacao.vencimentoMaisAntigo,
+            quantidadeAtrasados: situacao.quantidadeAtrasados,
           }
         })
 
@@ -86,28 +138,65 @@ export default function Customers() {
     carregarClientes()
   }, [])
 
-  const listaFiltrada = customers.filter((c) => {
-    const matchNome = (c.name || '')
-      .toLowerCase()
-      .includes(busca.toLowerCase())
+  const indicadores = {
+    atrasado: customers.filter(
+      c => c.status === 'atrasado'
+    ).length,
 
-    if (filtro === 'todos') return matchNome
+    em_aberto: customers.filter(
+      c => c.status === 'em_aberto'
+    ).length,
 
-    if (filtro === 'em_aberto') {
-      return matchNome && c.balance > 0
-    }
+    pago: customers.filter(
+      c => c.status === 'pago'
+    ).length,
 
-    if (filtro === 'pago') {
-      return matchNome && c.balance === 0
-    }
+    sem_vencimento: customers.filter(
+      c => c.status === 'sem_vencimento'
+    ).length,
+  }
 
-    // O status atrasado ainda depende de uma regra de vencimento.
-    if (filtro === 'atrasado') {
-      return matchNome && c.status === 'atrasado'
-    }
+  const prioridadeStatus = {
+    atrasado: 0,
+    em_aberto: 1,
+    sem_vencimento: 2,
+    pago: 3,
+  }
 
-    return matchNome
-  })
+  const listaFiltrada = customers
+    .filter(c => {
+      const matchNome = (c.name || '')
+        .toLowerCase()
+        .includes(busca.toLowerCase().trim())
+
+      const matchStatus =
+        filtro === 'todos' || c.status === filtro
+
+      return matchNome && matchStatus
+    })
+    .sort((a, b) => {
+      const prioridade =
+        prioridadeStatus[a.status] -
+        prioridadeStatus[b.status]
+
+      if (prioridade !== 0) return prioridade
+
+      if (a.status === 'atrasado') {
+        const ordem = (a.vencimentoMaisAntigo || '9999-12-31')
+          .localeCompare(b.vencimentoMaisAntigo || '9999-12-31')
+
+        if (ordem !== 0) return ordem
+      }
+
+      if (a.status === 'em_aberto') {
+        const ordem = (a.proximoVencimento || '9999-12-31')
+          .localeCompare(b.proximoVencimento || '9999-12-31')
+
+        if (ordem !== 0) return ordem
+      }
+
+      return (a.name || '').localeCompare(b.name || '', 'pt-BR')
+    })
 
   return (
     <div>
@@ -136,19 +225,64 @@ export default function Customers() {
           />
         </div>
 
-        <div className="flex gap-2 overflow-x-auto pb-1">
-          {FILTROS.map((f) => (
+        {/* Indicadores de situação financeira */}
+        <div className="grid grid-cols-3 gap-2">
+          {FILTROS.map((f) => {
+            const Icone = f.icon
+            const selecionado = filtro === f.id
+
+            return (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={selecionado}
+                onClick={() =>
+                  setFiltro(selecionado ? 'todos' : f.id)
+                }
+                className={`min-w-0 min-h-28 rounded-xl border
+          px-1.5 py-3 flex flex-col items-center
+          justify-center gap-1.5 cursor-pointer
+          transition-all ${f.estilo}
+          ${selecionado ? f.ativo : ''}
+        `}
+              >
+                <Icone size={22} strokeWidth={2} />
+
+                <span className="text-2xl font-bold tabular-nums">
+                  {loading ? '—' : indicadores[f.id]}
+                </span>
+
+                <span className="text-xs font-semibold text-center">
+                  {f.label}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Identificação da listagem */}
+        <div className="flex items-center justify-between pt-2">
+          <p className="text-xs font-semibold text-slate-500">
+            {{
+              todos: 'Todos os clientes',
+              atrasado: 'Clientes em atraso',
+              em_aberto: 'Clientes no prazo',
+              pago: 'Clientes sem pendências',
+              sem_vencimento: 'Clientes sem vencimento',
+            }[filtro] || 'Clientes'}{' '}
+            ({listaFiltrada.length})
+          </p>
+
+          {filtro !== 'todos' && (
             <button
-              key={f.id}
-              onClick={() => setFiltro(f.id)}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${filtro === f.id
-                ? 'bg-blue-600 text-white'
-                : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50'
-                }`}
+              type="button"
+              onClick={() => setFiltro('todos')}
+              className="text-xs font-semibold text-blue-600
+        hover:underline cursor-pointer"
             >
-              {f.label}
+              Ver todos
             </button>
-          ))}
+          )}
         </div>
 
         <div className="space-y-2.5 pt-1">
@@ -161,40 +295,98 @@ export default function Customers() {
               Nenhum cliente encontrado.
             </p>
           ) : (
-            listaFiltrada.map((cliente) => (
-              <div
-                key={cliente.id}
-                onClick={() => navigate(`/customers/${cliente.id}`)}
-                className="bg-white rounded-xl border border-slate-200 p-3.5 flex items-center justify-between shadow-xs cursor-pointer hover:border-blue-300 transition-colors"
-              >
-                <div>
-                  <p className="font-semibold text-slate-900 text-sm">
-                    {cliente.name}
-                  </p>
+            listaFiltrada.map((cliente) => {
+              const estilo =
+                ESTILOS_STATUS[cliente.status] ||
+                ESTILOS_STATUS.sem_vencimento
 
-                  <p
-                    className={`text-xs mt-0.5 ${cliente.status === 'atrasado'
-                        ? 'text-red-600 font-semibold'
-                        : 'text-slate-500'
-                      }`}
-                  >
-                    {cliente.info}
-                  </p>
-                </div>
+              let informacao = ''
 
-                <div>
-                  {cliente.status === 'pago' ? (
-                    <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-700 text-xs font-bold">
-                      PAGO
+              if (cliente.status === 'atrasado') {
+                if (cliente.quantidadeAtrasados > 1) {
+                  informacao = `${cliente.quantidadeAtrasados} cobranças vencidas`
+                } else if (cliente.vencimentoMaisAntigo) {
+                  informacao = `Venceu em ${formatarVencimento(
+                    cliente.vencimentoMaisAntigo
+                  )}`
+                } else {
+                  informacao = 'Possui fiado vencido'
+                }
+              }
+
+              if (cliente.status === 'em_aberto') {
+                informacao = cliente.proximoVencimento
+                  ? `Próximo vencimento: ${formatarVencimento(
+                    cliente.proximoVencimento
+                  )}`
+                  : 'Pagamento no prazo'
+              }
+
+              if (cliente.status === 'sem_vencimento') {
+                informacao = 'Vencimento não informado'
+              }
+
+              return (
+                <button
+                  key={cliente.id}
+                  type="button"
+                  onClick={() => navigate(`/customers/${cliente.id}`)}
+                  className={`w-full rounded-xl border border-l-4
+            p-3.5 text-left shadow-xs cursor-pointer
+            transition-colors hover:brightness-[0.98]
+            ${estilo.card}`}
+                >
+                  {/* Nome e valor */}
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="font-bold text-slate-900 text-sm min-w-0 break-words">
+                      {cliente.name}
+                    </p>
+
+                    {cliente.balance > 0 && (
+                      <span
+                        className={`font-bold text-base tabular-nums
+                  shrink-0 ${estilo.valor}`}
+                      >
+                        {cliente.balance.toLocaleString('pt-BR', {
+                          style: 'currency',
+                          currency: 'BRL',
+                        })}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Status */}
+                  <div className="flex items-center justify-between mt-2">
+                    <span
+                      className={`inline-flex rounded-md px-2 py-1
+                text-xs font-bold ${estilo.badge}`}
+                    >
+                      {estilo.label}
                     </span>
-                  ) : (
-                    <span className="font-bold text-sm tabular-nums">
-                      R$ {cliente.balance.toFixed(2).replace('.', ',')}
-                    </span>
+
+                    <ChevronRight
+                      size={18}
+                      className="text-slate-400 shrink-0"
+                    />
+                  </div>
+
+                  {/* Informações de vencimento */}
+                  {informacao && (
+                    <div
+                      className={`flex items-center gap-1.5
+                mt-2 text-xs ${estilo.info}`}
+                    >
+                      <CalendarDays
+                        size={14}
+                        className="shrink-0"
+                      />
+
+                      <span>{informacao}</span>
+                    </div>
                   )}
-                </div>
-              </div>
-            ))
+                </button>
+              )
+            })
           )}
         </div>
       </div>

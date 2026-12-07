@@ -25,6 +25,9 @@ export function calcularSituacao(transacoes) {
   let atrasado = 0
   let noPrazo = 0
   let semVencimento = 0
+  let proximoVencimento = null
+  let vencimentoMaisAntigo = null
+  let quantidadeAtrasados = 0
 
   for (const fiado of fiados) {
     const valor = Number(fiado.amount_cents)
@@ -35,6 +38,27 @@ export function calcularSituacao(transacoes) {
     const restante = valor - abatimento
 
     saldo += restante
+    if (restante > 0 && fiado.expires_at) {
+      const vencimento = fiado.expires_at
+
+      if (vencimento < hoje) {
+        quantidadeAtrasados++
+
+        if (
+          !vencimentoMaisAntigo ||
+          vencimento < vencimentoMaisAntigo
+        ) {
+          vencimentoMaisAntigo = vencimento
+        }
+      } else {
+        if (
+          !proximoVencimento ||
+          vencimento < proximoVencimento
+        ) {
+          proximoVencimento = vencimento
+        }
+      }
+    }
 
     if (!fiado.expires_at) {
       semVencimento += restante
@@ -50,13 +74,16 @@ export function calcularSituacao(transacoes) {
     atrasado,
     noPrazo,
     semVencimento,
+    proximoVencimento,
+    vencimentoMaisAntigo,
+    quantidadeAtrasados,
     status:
-      saldo === 0
-        ? 'pago'
-        : atrasado > 0
-          ? 'atrasado'
-          : semVencimento > 0
-            ? 'sem_vencimento'
-            : 'em_aberto',
-  }
+        saldo === 0
+          ? 'pago'
+          : atrasado > 0
+            ? 'atrasado'
+            : semVencimento > 0
+              ? 'sem_vencimento'
+              : 'em_aberto',
+    }
 }
