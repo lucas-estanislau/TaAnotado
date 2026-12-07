@@ -51,6 +51,18 @@ function formatarVencimento(valor) {
   })
 }
 
+function obterNomeUsuario(user) {
+  const nomeCompleto =
+    user?.user_metadata?.nome;
+
+  if (nomeCompleto && nomeCompleto.trim()) {
+    return nomeCompleto.trim().split(/\s+/)[0]
+  }
+
+
+  return 'bem-vindo(a)'
+}
+
 export default function Home() {
   const navigate = useNavigate()
 
@@ -59,6 +71,7 @@ export default function Home() {
   const [totalReceivable, setTotalReceivable] = useState(0)
   const [overdueCustomersCount, setOverdueCustomersCount] = useState(0)
   const [loading, setLoading] = useState(true)
+  const [userName, setUserName] = useState('')
 
   useEffect(() => {
     async function carregarDados() {
@@ -73,6 +86,8 @@ export default function Home() {
           navigate('/login', { replace: true })
           return
         }
+
+        setUserName(obterNomeUsuario(user))
 
         const { data: clientes, error: customerError } = await supabase
           .from('customers')
@@ -187,6 +202,14 @@ export default function Home() {
       </header>
 
       <main className="p-4">
+        <div className="mb-4">
+          <h1 className="text-xl font-bold text-slate-900">
+            {loading ? 'Olá...' : `Olá, ${userName}!`}
+          </h1>
+          <p className="text-xs text-slate-500">
+            Acompanhe seus fiados e recebimentos do dia.
+          </p>
+        </div>
         {/* Total a receber */}
         <section className="rounded-2xl p-5 text-white bg-gradient-to-br from-blue-600 to-purple-600 shadow-sm">
           <p className="text-xs font-semibold tracking-wider opacity-90 uppercase">
