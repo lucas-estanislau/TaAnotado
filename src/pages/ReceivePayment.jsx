@@ -282,12 +282,23 @@ export default function ReceivePayment() {
 
         {/* Passo 2: Valor Recebido */}
         <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
-          <label
-            htmlFor="payment-amount"
-            className="block text-sm font-bold text-slate-800"
-          >
-            2. Valor Recebido (R$)
-          </label>
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="payment-amount"
+              className="text-sm font-bold text-slate-800"
+            >
+              2. Valor Recebido (R$)
+            </label>
+
+            <button
+              type="button"
+              onClick={handleQuitarTudo}
+              disabled={!clienteSelecionado || saldoAtualCentavos <= 0}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900 underline underline-offset-2 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              Quitar tudo
+            </button>
+          </div>
 
           <input
             id="payment-amount"
@@ -296,11 +307,10 @@ export default function ReceivePayment() {
             value={formatarMoeda(valorCentavos)}
             onChange={handleValorChange}
             aria-invalid={valorExcedeSaldo}
-            className={`w-full h-14 px-4 rounded-xl border text-2xl font-bold tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${
-              valorExcedeSaldo
+            className={`w-full h-14 px-4 rounded-xl border text-2xl font-bold tabular-nums text-slate-900 focus:outline-none focus:ring-2 ${valorExcedeSaldo
                 ? 'border-red-500 focus:ring-red-500'
                 : 'border-slate-300 focus:ring-emerald-600'
-            }`}
+              }`}
           />
 
           {valorExcedeSaldo && (
@@ -311,15 +321,6 @@ export default function ReceivePayment() {
               Valor maior que a dívida. O cliente deve {formatarMoeda(saldoAtualCentavos)}.
             </p>
           )}
-
-          <button
-            type="button"
-            onClick={handleQuitarTudo}
-            disabled={!clienteSelecionado || saldoAtualCentavos <= 0}
-            className="w-full h-11 rounded-xl bg-violet-600 hover:bg-violet-700 text-white font-bold text-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Quitar tudo
-          </button>
 
           <p className="text-xs text-slate-600 text-center pt-1">
             Saldo restante após pagamento:{' '}
