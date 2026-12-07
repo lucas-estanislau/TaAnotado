@@ -50,3 +50,21 @@ export function agruparPorData(transactions) {
     return groups
   }, {})
 }
+
+export function formatarDataLateral(dateKey) {
+  const [dia, mes, ano] = dateKey.split('/').map(Number)
+  const data = new Date(ano, mes - 1, dia)
+
+  return {
+    dia: String(dia).padStart(2, '0'),
+
+    mes: data
+      .toLocaleDateString('pt-BR', { month: 'short' })
+      .replace('.', '')
+      .toUpperCase(),
+
+    ano: ano !== new Date().getFullYear()
+      ? ano
+      : null,
+  }
+}

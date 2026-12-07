@@ -13,10 +13,11 @@ import {
 } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import {
-  formatarDataGrupo,
+  formatarDataLateral,
   formatarVencimento,
   agruparPorData,
 } from '../utils/dateUtils'
+import { getTransactionGroupStyles } from '../utils/transactionStyles'
 
 export default function CustomerDetail() {
   const navigate = useNavigate()
@@ -278,164 +279,201 @@ export default function CustomerDetail() {
                 Nenhum lançamento para este cliente.
               </p>
             ) : (
-              Object.entries(groupedTransactions).map(([dateKey, items]) => (
-                <div key={dateKey} className="space-y-2">
+              Object.entries(groupedTransactions).map(([dateKey, items], index) => {
+                const dataLateral = formatarDataLateral(dateKey)
+                const estilos = getTransactionGroupStyles(index)
 
-                  {/* Separador cronológico */}
-                  <p className="text-xs font-semibold text-slate-500 px-1">
-                    {formatarDataGrupo(dateKey)}
-                  </p>
-
-                  {items.map(item => {
-                    const isCompra = item.type === 'debt'
-                    const isCancelled = item.status === 'cancelled'
-                    const isExpanded = expandedTransactions.includes(item.id)
-
-                    const dt = new Date(item.created_at)
-
-                    const valorFormatado = (
-                      Number(item.amount_cents) / 100
-                    ).toLocaleString('pt-BR', {
-                      style: 'currency',
-                      currency: 'BRL',
-                    })
-
-                    return (
-                      <div
-                        key={item.id}
-                        className={`rounded-xl border border-slate-200 overflow-hidden shadow-xs ${isCancelled ? 'bg-slate-50 opacity-75' : 'bg-white'
-                          }`}
+                return (
+                  <div
+                    key={dateKey}
+                    className={`flex rounded-xl border
+    overflow-hidden shadow-xs ${estilos.grupo}`}
+                  >
+                    {/* Coluna lateral de data */}
+                    <div
+                      className={`w-13 shrink-0 border-r flex flex-col
+    items-center justify-center py-3 ${estilos.colunaData}`}
+                    >
+                      <span
+                        className={`text-xl font-bold tabular-nums
+      leading-none ${estilos.dia}`}
                       >
+                        {dataLateral.dia}
+                      </span>
 
-                        {/* Cabeçalho do lançamento */}
-                        <button
-                          type="button"
-                          onClick={() => toggleTransaction(item.id)}
-                          aria-expanded={isExpanded}
-                          className="w-full flex items-center gap-2 p-3.5 cursor-pointer text-left hover:bg-slate-50 transition-colors"
-                        >
-                          <span
-                            className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-bold ${isCancelled
-                                ? 'bg-slate-200 text-slate-500 line-through'
-                                : isCompra
-                                  ? 'bg-red-100 text-red-700'
-                                  : 'bg-emerald-100 text-emerald-700'
+                      <span className={`text-[10px] font-bold mt-1 ${estilos.mes}`}>
+                        {dataLateral.mes}
+                      </span>
+
+                      {dataLateral.ano && (
+                        <span className={`text-[10px] mt-0.5 ${estilos.mes}`}>
+                          {dataLateral.ano}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Movimentações do dia */}
+                    <div className={`flex-1 min-w-0 divide-y ${estilos.divisoria}`}>
+                      {items.map(item => {
+                        const isCompra = item.type === 'debt'
+                        const isCancelled = item.status === 'cancelled'
+                        const isExpanded = expandedTransactions.includes(item.id)
+
+                        const dt = new Date(item.created_at)
+
+                        const valorFormatado = (
+                          Number(item.amount_cents) / 100
+                        ).toLocaleString('pt-BR', {
+                          style: 'currency',
+                          currency: 'BRL',
+                        })
+
+                        return (
+                          <div
+                            key={item.id}
+                            className={`overflow-hidden ${isCancelled
+                              ? 'bg-slate-50 opacity-75'
+                              : estilos.movimentacao
                               }`}
                           >
-                            {isCompra ? (
-                              <ArrowUp size={13} />
-                            ) : (
-                              <ArrowDown size={13} />
+
+                            {/* Cabeçalho do lançamento */}
+                            <button
+                              type="button"
+                              onClick={() => toggleTransaction(item.id)}
+                              aria-expanded={isExpanded}
+                              className={`w-full flex items-center gap-2 p-3.5
+    cursor-pointer text-left transition-colors
+    ${isCancelled ? 'hover:bg-slate-100' : estilos.hover}`}
+                            >
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-bold ${isCancelled
+                                  ? 'bg-slate-200 text-slate-500 line-through'
+                                  : isCompra
+                                    ? 'bg-red-100 text-red-700'
+                                    : 'bg-emerald-100 text-emerald-700'
+                                  }`}
+                              >
+                                {isCompra ? (
+                                  <ArrowUp size={13} />
+                                ) : (
+                                  <ArrowDown size={13} />
+                                )}
+
+                                {isCompra ? 'Compra a fiado' : 'Pagamento'}
+                              </span>
+
+                              <span
+                                className={`ml-auto font-bold text-sm tabular-nums ${isCancelled
+                                  ? 'text-slate-400 line-through'
+                                  : isCompra
+                                    ? 'text-red-600'
+                                    : 'text-emerald-600'
+                                  }`}
+                              >
+                                {valorFormatado}
+                              </span>
+
+                              {isExpanded ? (
+                                <ChevronUp
+                                  size={17}
+                                  className="text-slate-400 shrink-0"
+                                />
+                              ) : (
+                                <ChevronDown
+                                  size={17}
+                                  className="text-slate-400 shrink-0"
+                                />
+                              )}
+                            </button>
+
+                            {/* Faixa de vencimento */}
+                            {/* Faixa de vencimento */}
+                            {isCompra && item.expires_at && !isCancelled && (
+                              <div
+                                className={`px-3.5 py-2 flex items-center
+      gap-2 ${estilos.vencimento}`}
+                              >
+                                <CalendarDays
+                                  size={15}
+                                  className="text-slate-500 shrink-0"
+                                />
+
+                                <span className="text-xs text-slate-600">
+                                  Vencimento em{' '}
+                                  <strong className="font-semibold text-slate-700">
+                                    {formatarVencimento(item.expires_at)}
+                                  </strong>
+                                </span>
+                              </div>
                             )}
 
-                            {isCompra ? 'Compra a fiado' : 'Pagamento'}
-                          </span>
+                            {/* Identificação de lançamento cancelado */}
+                            {isCancelled && (
+                              <div className="bg-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-500">
+                                Lançamento cancelado
+                              </div>
+                            )}
 
-                          <span
-                            className={`ml-auto font-bold text-sm tabular-nums ${isCancelled
-                                ? 'text-slate-400 line-through'
-                                : isCompra
-                                  ? 'text-red-600'
-                                  : 'text-emerald-600'
-                              }`}
-                          >
-                            {valorFormatado}
-                          </span>
+                            {/* Detalhes expansíveis */}
+                            {isExpanded && (
+                              <div className="border-t border-slate-100 p-3.5 space-y-3">
 
-                          {isExpanded ? (
-                            <ChevronUp
-                              size={17}
-                              className="text-slate-400 shrink-0"
-                            />
-                          ) : (
-                            <ChevronDown
-                              size={17}
-                              className="text-slate-400 shrink-0"
-                            />
-                          )}
-                        </button>
+                                <div className="flex justify-between gap-3 text-sm">
+                                  <span className="text-slate-500">
+                                    Data do lançamento
+                                  </span>
 
-                        {/* Faixa de vencimento */}
-                        {isCompra && item.expires_at && !isCancelled && (
-                          <div className="bg-slate-100 px-3.5 py-2 flex items-center gap-2">
-                            <CalendarDays
-                              size={15}
-                              className="text-slate-500 shrink-0"
-                            />
+                                  <span className="text-slate-700 font-medium">
+                                    {dt.toLocaleDateString('pt-BR')}
+                                  </span>
+                                </div>
 
-                            <span className="text-xs text-slate-600">
-                              Vencimento em{' '}
-                              <strong className="font-semibold text-slate-700">
-                                {formatarVencimento(item.expires_at)}
-                              </strong>
-                            </span>
-                          </div>
-                        )}
+                                <div className="flex justify-between gap-3 text-sm">
+                                  <span className="text-slate-500">
+                                    Horário
+                                  </span>
 
-                        {/* Identificação de lançamento cancelado */}
-                        {isCancelled && (
-                          <div className="bg-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-500">
-                            Lançamento cancelado
-                          </div>
-                        )}
+                                  <span className="text-slate-700 font-medium">
+                                    {dt.toLocaleTimeString('pt-BR', {
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    })}
+                                  </span>
+                                </div>
 
-                        {/* Detalhes expansíveis */}
-                        {isExpanded && (
-                          <div className="border-t border-slate-100 p-3.5 space-y-3">
+                                <div className="text-sm">
+                                  <span className="text-slate-500">
+                                    Descrição
+                                  </span>
 
-                            <div className="flex justify-between gap-3 text-sm">
-                              <span className="text-slate-500">
-                                Data do lançamento
-                              </span>
+                                  <p className="text-slate-700 mt-1 break-words">
+                                    {item.description || 'Sem descrição'}
+                                  </p>
+                                </div>
 
-                              <span className="text-slate-700 font-medium">
-                                {dt.toLocaleDateString('pt-BR')}
-                              </span>
-                            </div>
-
-                            <div className="flex justify-between gap-3 text-sm">
-                              <span className="text-slate-500">
-                                Horário
-                              </span>
-
-                              <span className="text-slate-700 font-medium">
-                                {dt.toLocaleTimeString('pt-BR', {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </span>
-                            </div>
-
-                            <div className="text-sm">
-                              <span className="text-slate-500">
-                                Descrição
-                              </span>
-
-                              <p className="text-slate-700 mt-1 break-words">
-                                {item.description || 'Sem descrição'}
-                              </p>
-                            </div>
-
-                            {/* Botão de cancelamento */}
-                            {!isCancelled && (
-                              <div className="pt-3 border-t border-slate-100">
-                                <button
-                                  type="button"
-                                  onClick={() => handleCancelarLancamento(item.id)}
-                                  className="w-full min-h-11 px-3 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
-                                >
-                                  <XCircle size={17} />
-                                  Cancelar lançamento
-                                </button>
+                                {/* Botão de cancelamento */}
+                                {!isCancelled && (
+                                  <div className="pt-3 border-t border-slate-100">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCancelarLancamento(item.id)}
+                                      className="w-full min-h-11 px-3 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                                    >
+                                      <XCircle size={17} />
+                                      Cancelar lançamento
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             )}
                           </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              ))
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })
             )}
           </div>
         </section>

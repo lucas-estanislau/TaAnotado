@@ -7,12 +7,18 @@ import {
   ChevronLeft,
   ChevronRight,
   Filter,
+  CalendarDays,
 } from 'lucide-react'
 import DatePicker from 'react-datepicker'
 import { ptBR } from 'date-fns/locale'
 import { format, parseISO } from 'date-fns'
 import 'react-datepicker/dist/react-datepicker.css'
 import { supabase } from '../lib/supabase'
+import {
+  formatarDataLateral,
+  formatarVencimento,
+  agruparPorData,
+} from '../utils/dateUtils'
 
 const PAGE_SIZE = 15
 
@@ -150,6 +156,7 @@ export default function TransactionHistory() {
             description,
             status,
             created_at,
+            expires_at,
             customers (
               name
             )
@@ -205,6 +212,7 @@ export default function TransactionHistory() {
   }, [pagina, clienteId, periodo, dataInicio, dataFim])
 
   const totalPaginas = Math.max(1, Math.ceil(totalCount / PAGE_SIZE))
+  const groupedTransactions = agruparPorData(transactions)
 
   function handleTrocarCliente(novoId) {
     setClienteId(novoId)
@@ -277,11 +285,10 @@ export default function TransactionHistory() {
                   key={p.id}
                   type="button"
                   onClick={() => handleTrocarPeriodo(p.id)}
-                  className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                    periodo === p.id
-                      ? 'bg-blue-600 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${periodo === p.id
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
                 >
                   {p.label}
                 </button>
@@ -359,7 +366,7 @@ export default function TransactionHistory() {
         )}
 
         {/* Lista de transações */}
-        <section className="space-y-2.5">
+        <section className="space-y-3">
           {loading ? (
             <p className="text-center text-sm text-slate-400 py-8">
               Carregando histórico...
@@ -369,103 +376,153 @@ export default function TransactionHistory() {
               Nenhuma movimentação encontrada para os filtros selecionados.
             </p>
           ) : (
-            transactions.map((item) => {
-              const isDebt = item.type === 'debt'
-              const isCancelled = item.status === 'cancelled'
-              const customerName = item.customers?.name || 'Cliente'
-
-              const dt = new Date(item.created_at)
-              const dataFormatada = dt.toLocaleDateString('pt-BR', {
-                day: '2-digit',
-                month: '2-digit',
-                year: '2-digit',
-              })
-              const horaFormatada = dt.toLocaleTimeString('pt-BR', {
-                hour: '2-digit',
-                minute: '2-digit',
-              })
-
-              const valorFormatado = (
-                Number(item.amount_cents) / 100
-              ).toLocaleString('pt-BR', {
-                style: 'currency',
-                currency: 'BRL',
-              })
+            Object.entries(groupedTransactions).map(([dateKey, items]) => {
+              const dataLateral = formatarDataLateral(dateKey)
 
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => navigate(`/customers/${item.customer_id}`)}
-                  className={`w-full text-left bg-white border border-slate-200 rounded-xl p-3.5 shadow-xs flex items-center gap-3 cursor-pointer hover:border-blue-300 transition-colors ${
-                    isCancelled ? 'opacity-70 bg-slate-50' : ''
-                  }`}
+                <div
+                  key={dateKey}
+                  className="flex rounded-xl border border-slate-200
+            bg-white overflow-hidden shadow-xs"
                 >
+                  {/* Coluna lateral de data */}
                   <div
-                    className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${
-                      isCancelled
-                        ? 'bg-slate-200 text-slate-500'
-                        : isDebt
-                          ? 'bg-red-100 text-red-600'
-                          : 'bg-emerald-100 text-emerald-600'
-                    }`}
+                    className="w-13 shrink-0 bg-slate-100
+              border-r border-slate-200 flex flex-col
+              items-center justify-center py-3"
                   >
-                    {isDebt ? (
-                      <ArrowUp size={20} strokeWidth={2.5} />
-                    ) : (
-                      <ArrowDown size={20} strokeWidth={2.5} />
+                    <span className="text-xl font-bold text-slate-700 tabular-nums leading-none">
+                      {dataLateral.dia}
+                    </span>
+
+                    <span className="text-[10px] font-bold text-slate-500 mt-1">
+                      {dataLateral.mes}
+                    </span>
+
+                    {dataLateral.ano && (
+                      <span className="text-[10px] text-slate-500 mt-0.5">
+                        {dataLateral.ano}
+                      </span>
                     )}
                   </div>
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <b
-                        className={`text-[15px] font-bold truncate ${
-                          isCancelled
-                            ? 'line-through text-slate-500'
-                            : 'text-slate-900'
-                        }`}
-                      >
-                        {customerName}
-                      </b>
+                  {/* Movimentações do dia */}
+                  <div className="flex-1 min-w-0 divide-y divide-slate-200">
+                    {items.map(item => {
+                      const isDebt = item.type === 'debt'
+                      const isCancelled = item.status === 'cancelled'
+                      const customerName = item.customers?.name || 'Cliente'
 
-                      {isCancelled && (
-                        <span className="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-bold uppercase shrink-0">
-                          Cancelado
-                        </span>
-                      )}
-                    </div>
+                      const valorFormatado = (
+                        Number(item.amount_cents) / 100
+                      ).toLocaleString('pt-BR', {
+                        style: 'currency',
+                        currency: 'BRL',
+                      })
 
-                    <p className="text-xs text-slate-500 truncate">
-                      {isDebt ? 'Compra' : 'Pagamento'} • {dataFormatada},{' '}
-                      {horaFormatada}
-                    </p>
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() =>
+                            navigate(`/customers/${item.customer_id}`)
+                          }
+                          className={`w-full block text-left overflow-hidden
+                    cursor-pointer transition-colors ${isCancelled
+                              ? 'bg-slate-50 opacity-75'
+                              : 'bg-white hover:bg-slate-50'
+                            }`}
+                        >
+                          {/* Informações principais */}
+                          <div className="flex items-center gap-2 p-3">
+                            <div className="flex-1 min-w-0 space-y-1.5">
 
-                    {item.description && (
-                      <p
-                        className={`text-xs truncate mt-0.5 ${
-                          isCancelled
-                            ? 'line-through text-slate-400'
-                            : 'text-slate-600'
-                        }`}
-                      >
-                        {item.description}
-                      </p>
-                    )}
+                              {/* Nome do cliente */}
+                              <p className={`text-sm font-bold break-words ${isCancelled
+                                  ? 'text-slate-400 line-through'
+                                  : 'text-slate-900'
+                                }`}>
+                                {customerName}
+                              </p>
+
+                              {/* Tipo de movimentação */}
+                              <span
+                                className={`inline-flex items-center gap-1
+                          px-2 py-1 rounded-md text-xs font-bold ${isCancelled
+                                    ? 'bg-slate-200 text-slate-500 line-through'
+                                    : isDebt
+                                      ? 'bg-red-100 text-red-700'
+                                      : 'bg-emerald-100 text-emerald-700'
+                                  }`}
+                              >
+                                {isDebt ? (
+                                  <ArrowUp size={13} />
+                                ) : (
+                                  <ArrowDown size={13} />
+                                )}
+
+                                {isDebt ? 'Compra a fiado' : 'Pagamento'}
+                              </span>
+
+                              {/* Descrição */}
+                              {item.description && (
+                                <p className={`text-xs break-words ${isCancelled
+                                    ? 'text-slate-400 line-through'
+                                    : 'text-slate-500'
+                                  }`}>
+                                  {item.description}
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Valor */}
+                            <span
+                              className={`font-bold text-sm tabular-nums shrink-0 ${isCancelled
+                                  ? 'text-slate-400 line-through'
+                                  : isDebt
+                                    ? 'text-red-600'
+                                    : 'text-emerald-600'
+                                }`}
+                            >
+                              {valorFormatado}
+                            </span>
+
+                            <ChevronRight
+                              size={16}
+                              className="text-slate-400 shrink-0"
+                            />
+                          </div>
+
+                          {/* Faixa de vencimento */}
+                          {isDebt && item.expires_at && !isCancelled && (
+                            <div className="bg-slate-100 px-3 py-2
+                      flex items-center gap-1.5">
+                              <CalendarDays
+                                size={14}
+                                className="text-slate-500 shrink-0"
+                              />
+
+                              <span className="text-xs text-slate-600">
+                                Vencimento em{' '}
+                                <strong className="font-semibold text-slate-700">
+                                  {formatarVencimento(item.expires_at)}
+                                </strong>
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Lançamento cancelado */}
+                          {isCancelled && (
+                            <div className="bg-slate-200 px-3 py-2
+                      text-xs font-medium text-slate-500">
+                              Lançamento cancelado
+                            </div>
+                          )}
+                        </button>
+                      )
+                    })}
                   </div>
-
-                  <span
-                    className={`font-bold tabular-nums text-[15px] shrink-0 ${
-                      isCancelled
-                        ? 'line-through text-slate-400'
-                        : isDebt
-                          ? 'text-red-600'
-                          : 'text-emerald-600'
-                    }`}
-                  >
-                    {valorFormatado}
-                  </span>
-                </button>
+                </div>
               )
             })
           )}

@@ -12,44 +12,12 @@ import {
 import { useState, useEffect } from 'react'
 import { supabase } from '../lib/supabase'
 import { calcularSituacao } from '../services/overdueStatus'
-
-function formatarDataGrupo(dateKey) {
-  const [dia, mes, ano] = dateKey.split('/').map(Number)
-  const data = new Date(ano, mes - 1, dia)
-
-  const hoje = new Date()
-  const ontem = new Date()
-  ontem.setDate(ontem.getDate() - 1)
-
-  const dataFormatada = data.toLocaleDateString('pt-BR', {
-    day: 'numeric',
-    month: 'long',
-    ...(ano !== hoje.getFullYear() ? { year: 'numeric' } : {}),
-  })
-
-  if (dateKey === hoje.toLocaleDateString('pt-BR')) {
-    return `Hoje, ${dataFormatada}`
-  }
-
-  if (dateKey === ontem.toLocaleDateString('pt-BR')) {
-    return `Ontem, ${dataFormatada}`
-  }
-
-  return dataFormatada
-}
-
-function formatarVencimento(valor) {
-  if (!valor) return ''
-
-  const [ano, mes, dia] = valor.slice(0, 10).split('-').map(Number)
-  const data = new Date(ano, mes - 1, dia)
-
-  return data.toLocaleDateString('pt-BR', {
-    day: 'numeric',
-    month: 'long',
-    ...(ano !== new Date().getFullYear() ? { year: 'numeric' } : {}),
-  })
-}
+import {
+  formatarDataLateral,
+  formatarVencimento,
+  agruparPorData,
+} from '../utils/dateUtils'
+import { getTransactionGroupStyles } from '../utils/transactionStyles'
 
 export default function Home() {
   const navigate = useNavigate()
@@ -68,8 +36,8 @@ export default function Home() {
           error: userError,
         } = await supabase.auth.getUser()
 
-        if (userError) throw userError
-        if (!user) {
+        if(userError) throw userError
+        if(!user) {
           navigate('/login', { replace: true })
           return
         }
@@ -79,7 +47,7 @@ export default function Home() {
           .select('*')
           .eq('owner_id', user.id)
 
-        if (customerError) throw customerError
+        if(customerError) throw customerError
 
         const { data: txs, error: txError } = await supabase
           .from('transactions')
@@ -87,7 +55,7 @@ export default function Home() {
           .eq('owner_id', user.id)
           .order('created_at', { ascending: false })
 
-        if (txError) throw txError
+        if(txError) throw txError
 
         const listaClientes = clientes || []
         const listaTransacoes = txs || []
@@ -102,20 +70,20 @@ export default function Home() {
         let totalReceivableCentavos = 0
         let atrasadosCount = 0
 
-        for (const cliente of listaClientes) {
+        for(const cliente of listaClientes) {
           const movimentacoes = ativas.filter(
             t => String(t.customer_id) === String(cliente.id)
           )
           const situacao = calcularSituacao(movimentacoes)
           totalReceivableCentavos += situacao.saldo
-          if (situacao.status === 'atrasado') {
+          if(situacao.status === 'atrasado') {
             atrasadosCount += 1
           }
         }
 
         setTotalReceivable(totalReceivableCentavos / 100)
         setOverdueCustomersCount(atrasadosCount)
-      } catch (error) {
+      } catch(error) {
         console.error('Erro ao carregar dados:', error)
       } finally {
         setLoading(false)
@@ -160,15 +128,7 @@ export default function Home() {
     })
 
   // Agrupar movimentações por data
-  const groupedTransactions = recentTransactions.reduce((groups, item) => {
-    if (!groups[item.dateKey]) {
-      groups[item.dateKey] = []
-    }
-
-    groups[item.dateKey].push(item)
-
-    return groups
-  }, {})
+  const groupedTransactions = agruparPorData(recentTransactions)
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -257,7 +217,8 @@ export default function Home() {
           <h2 className="text-base font-bold text-slate-900 mb-3">
             Últimas Movimentações
           </h2>
-          <div className="space-y-4">
+
+          <div className="space-y-3">
             {loading ? (
               <p className="text-center text-sm text-slate-400 py-6">
                 Carregando movimentações...
@@ -267,108 +228,140 @@ export default function Home() {
                 Nenhuma movimentação registrada ainda.
               </p>
             ) : (
-              Object.entries(groupedTransactions).map(([dateKey, items]) => (
-                <div key={dateKey} className="space-y-2">
+              Object.entries(groupedTransactions).map(([dateKey, items], index) => {
+                const dataLateral = formatarDataLateral(dateKey)
+                const estilos = getTransactionGroupStyles(index)
 
-                  {/* Separador cronológico */}
-                  <p className="text-xs font-semibold text-slate-500 px-1">
-                    {formatarDataGrupo(dateKey)}
-                  </p>
+                return (
+                  <div
+                    key={dateKey}
+                    className={`flex rounded-xl border overflow-hidden shadow-xs ${estilos.grupo}`}
+                  >
+                    {/* Coluna lateral de data */}
+                    <div className={`w-13 shrink-0 border-r flex flex-col items-center justify-center py-3
+                      ${estilos.colunaData}`}>
 
-                  {items.map(item => {
-                    const isDebt = item.type === 'debt'
-                    const isCancelled = item.status === 'cancelled'
+                      <span className={`text-xl font-bold tabular-nums
+  leading-none ${estilos.dia}`}>
+                        {dataLateral.dia}
+                      </span>
 
-                    return (
-                      <div
-                        key={item.id}
-                        className={`border border-slate-200 rounded-xl overflow-hidden shadow-xs ${isCancelled
-                          ? 'opacity-60 bg-slate-50'
-                          : 'bg-white'
-                          }`}
-                      >
+                      <span className={`text-[10px] font-bold mt-1 ${estilos.mes}`}>
+                        {dataLateral.mes}
+                      </span>
 
-                        {/* Informações principais */}
-                        <div className="p-3.5 flex items-center gap-3">
+                      {dataLateral.ano && (
+                        <span className={`text-[10px] mt-0.5 ${estilos.mes}`}>
+                          {dataLateral.ano}
+                        </span>
+                      )}
+                    </div>
 
-                          {/* Ícone da movimentação */}
+                    {/* Movimentações do dia */}
+                    <div className={`flex-1 min-w-0 divide-y ${estilos.divisoria}`}>
+                      {items.map(item => {
+                        const isDebt = item.type === 'debt'
+                        const isCancelled = item.status === 'cancelled'
+
+                        return (
                           <div
-                            className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${isCancelled
-                              ? 'bg-slate-200 text-slate-500'
-                              : isDebt
-                                ? 'bg-red-100 text-red-600'
-                                : 'bg-green-100 text-green-600'
+                            key={item.id}
+                            className={`overflow-hidden ${isCancelled
+                              ? 'bg-slate-50 opacity-75'
+                              : estilos.movimentacao
                               }`}
                           >
-                            {isDebt ? (
-                              <ArrowUp size={20} strokeWidth={2.5} />
-                            ) : (
-                              <ArrowDown size={20} strokeWidth={2.5} />
+                            {/* Informações principais */}
+                            <div className="flex items-center justify-between
+                      gap-2 p-3">
+
+                              <div className="flex-1 min-w-0 space-y-1.5">
+
+                                {/* Nome do cliente */}
+                                <p className={`text-sm font-bold break-words ${isCancelled
+                                  ? 'text-slate-400 line-through'
+                                  : 'text-slate-900'
+                                  }`}>
+                                  {item.customerName}
+                                </p>
+
+                                {/* Tipo de movimentação */}
+                                <span className={`inline-flex items-center
+                          gap-1 px-2 py-1 rounded-md text-xs font-bold ${isCancelled
+                                    ? 'bg-slate-200 text-slate-500 line-through'
+                                    : isDebt
+                                      ? 'bg-red-100 text-red-700'
+                                      : 'bg-emerald-100 text-emerald-700'
+                                  }`}
+                                >
+                                  {isDebt ? (
+                                    <ArrowUp size={13} />
+                                  ) : (
+                                    <ArrowDown size={13} />
+                                  )}
+
+                                  {isDebt ? 'Compra a fiado' : 'Pagamento'}
+                                </span>
+                              </div>
+
+                              {/* Valor */}
+                              <span className={`font-bold text-sm
+                        tabular-nums shrink-0 ${isCancelled
+                                  ? 'text-slate-400 line-through'
+                                  : isDebt
+                                    ? 'text-red-600'
+                                    : 'text-emerald-600'
+                                }`}>
+                                {item.amountFormatted}
+                              </span>
+                            </div>
+
+                            {/* Faixa de vencimento */}
+                            {isDebt && item.expires_at && !isCancelled && (
+                              <div className={`px-3 py-2 flex items-center
+  gap-1.5 ${estilos.vencimento}`}>
+
+                                <CalendarDays
+                                  size={14}
+                                  className="text-slate-500 shrink-0"
+                                />
+
+                                <span className="text-xs text-slate-600">
+                                  Vencimento em{' '}
+                                  <strong className="font-semibold text-slate-700">
+                                    {formatarVencimento(item.expires_at)}
+                                  </strong>
+                                </span>
+                              </div>
+                            )
+                            }
+
+                            {/* Lançamento cancelado */}
+                            {isCancelled && (
+                              <div className="bg-slate-200 px-3 py-2
+                        text-xs font-medium text-slate-500">
+                                Lançamento cancelado
+                              </div>
                             )}
                           </div>
-
-                          {/* Nome e tipo da movimentação */}
-                          <div className="flex-1 min-w-0">
-                            <b
-                              className={`block text-[15px] font-bold truncate ${isCancelled
-                                ? 'line-through text-slate-500'
-                                : 'text-slate-900'
-                                }`}
-                            >
-                              {item.customerName}
-                            </b>
-
-                            <span className="text-[13px] text-slate-500">
-                              {item.subtitle}
-                              {isCancelled && ' (CANCELADO)'}
-                            </span>
-                          </div>
-
-                          {/* Valor */}
-                          <span
-                            className={`font-bold tabular-nums text-[15px] shrink-0 ${isCancelled
-                              ? 'line-through text-slate-400'
-                              : isDebt
-                                ? 'text-red-600'
-                                : 'text-green-600'
-                              }`}
-                          >
-                            {item.amountFormatted}
-                          </span>
-                        </div>
-
-                        {/* Faixa de vencimento */}
-                        {isDebt && item.expires_at && !isCancelled && (
-                          <div className="bg-slate-100 px-3.5 py-2 flex items-center gap-2">
-                            <CalendarDays
-                              size={15}
-                              className="text-slate-500 shrink-0"
-                            />
-
-                            <span className="text-xs text-slate-600">
-                              Vencimento em{' '}
-                              <strong className="font-semibold text-slate-700">
-                                {formatarVencimento(item.expires_at)}
-                              </strong>
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
-              ))
+                        )
+                      })}
+                    </div>
+                  </div>
+                )
+              })
             )}
           </div>
 
+          {/* Acesso ao histórico completo */}
           <Link
             to="/transactions"
             className="w-full min-h-12 mt-3 px-3 rounded-xl
-              bg-white border border-slate-300
-              text-slate-600 font-semibold text-sm
-              hover:bg-slate-50 hover:border-slate-400
-              transition-colors flex items-center
-              justify-center gap-2"
+      bg-white border border-slate-300
+      text-slate-600 font-semibold text-sm
+      hover:bg-slate-50 hover:border-slate-400
+      transition-colors flex items-center
+      justify-center gap-2"
           >
             <History size={18} />
 
@@ -376,8 +369,8 @@ export default function Home() {
 
             <ChevronRight size={16} />
           </Link>
-        </section>
-      </main>
-    </div>
+        </section >
+      </main >
+    </div >
   )
 }
