@@ -1,3 +1,4 @@
+
 import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import {
@@ -240,6 +241,20 @@ export default function CustomerDetail() {
           <p className="text-3xl font-bold text-slate-900 mt-1 tabular-nums">
             R$ {saldoAtual.toFixed(2).replace('.', ',')}
           </p>
+
+          {/* Limite Máximo Disponível */}
+          <div className="mt-3 pt-3 border-t border-slate-100">
+            <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Limite Máximo Disponível
+            </p>
+
+            <p className="text-xl font-bold text-blue-600 mt-1 tabular-nums">
+              {Number(cliente.max_available || 0).toLocaleString('pt-BR', {
+                style: 'currency',
+                currency: 'BRL',
+              })}
+            </p>
+          </div>
 
           {cliente.notes && (
             <p className="text-xs text-slate-500 mt-2 bg-slate-50 p-2 rounded-lg">

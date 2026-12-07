@@ -58,8 +58,8 @@ O projeto está em desenvolvimento.
 
 - [x] Estrutura inicial do front-end.
 - [x] Configuração do ambiente React + Vite.
-- [ ] Configuração do projeto Supabase.
-- [ ] Integração com Supabase Authentication.
-- [ ] Configuração do banco de dados PostgreSQL.
-- [ ] Implementação das políticas de segurança RLS.
+- [x] Configuração do projeto Supabase.
+- [x] Integração com Supabase Authentication.
+- [x] Configuração do banco de dados PostgreSQL.
+- [x] Implementação das políticas de segurança RLS.
 - [ ] Finalização e testes da aplicação PWA.

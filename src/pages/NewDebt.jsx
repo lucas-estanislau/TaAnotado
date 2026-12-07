@@ -1,3 +1,4 @@
+
 import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
@@ -11,11 +12,9 @@ export default function NewDebt() {
   const [searchParams] = useSearchParams()
   const preSelectedCustomerId = searchParams.get('customerId')
 
-  // Estados dos clientes vindos do Supabase
   const [clientesUsuario, setClientesUsuario] = useState([])
   const [carregandoClientes, setCarregandoClientes] = useState(true)
 
-  // Estados do formulário
   const [buscaCliente, setBuscaCliente] = useState('')
   const [clienteSelecionado, setClienteSelecionado] = useState(null)
   const [mostrarDropdown, setMostrarDropdown] = useState(false)
@@ -23,16 +22,21 @@ export default function NewDebt() {
   const [descricao, setDescricao] = useState('')
   const [dataVencimento, setDataVencimento] = useState('')
 
-  // Estados de controle e validação
-  const [erros, setErros] = useState({ cliente: '', valor: '', geral: '' })
+  const [erros, setErros] = useState({
+    cliente: '',
+    valor: '',
+    vencimento: '',
+    geral: '',
+  })
+
   const [salvando, setSalvando] = useState(false)
 
-  // Busca no Supabase os clientes e calcula o saldo atual de cada um
   useEffect(() => {
     let ativo = true
 
     async function carregarClientesESaldos() {
       setCarregandoClientes(true)
+
       try {
         const {
           data: { user },
@@ -47,9 +51,10 @@ export default function NewDebt() {
         const [resCustomers, resTransactions] = await Promise.all([
           supabase
             .from('customers')
-            .select('id, name, owner_id')
+            .select('id, name, owner_id, max_available')
             .eq('owner_id', user.id)
             .order('name', { ascending: true }),
+
           supabase
             .from('transactions')
             .select('customer_id, type, amount_cents')
@@ -67,13 +72,17 @@ export default function NewDebt() {
             .filter((t) => t.customer_id === cliente.id)
             .reduce((acc, t) => {
               return t.type === 'debt'
-                ? acc + t.amount_cents
-                : acc - t.amount_cents
+                ? acc + Number(t.amount_cents)
+                : acc - Number(t.amount_cents)
             }, 0)
 
           return {
             ...cliente,
+            saldoAtualCentavos: Math.max(0, saldoCentavos),
             saldoAtual: Math.max(0, saldoCentavos) / 100,
+            limiteMaximoCentavos: Math.round(
+              Number(cliente.max_available || 0) * 100
+            ),
           }
         })
 
@@ -94,28 +103,28 @@ export default function NewDebt() {
     }
   }, [])
 
-  // Seleciona automaticamente se vier ?customerId= na URL
   useEffect(() => {
     if (preSelectedCustomerId && clientesUsuario.length > 0) {
       const encontrado = clientesUsuario.find(
         (c) => String(c.id) === String(preSelectedCustomerId)
       )
+
       if (encontrado) {
         setClienteSelecionado(encontrado)
       }
     }
   }, [preSelectedCustomerId, clientesUsuario])
 
-  // Filtra os clientes do usuário conforme digitação
   const clientesFiltrados = useMemo(() => {
     const termo = buscaCliente.trim().toLowerCase()
+
     if (!termo) return clientesUsuario
+
     return clientesUsuario.filter((c) =>
       c.name.toLowerCase().includes(termo)
     )
   }, [buscaCliente, clientesUsuario])
 
-  // Formata centavos para R$ 0,00
   function formatarMoeda(centavos) {
     return (centavos / 100).toLocaleString('pt-BR', {
       style: 'currency',
@@ -123,24 +132,47 @@ export default function NewDebt() {
     })
   }
 
-  // Máscara monetária em centavos
   function handleValorChange(e) {
     const apenasNumeros = e.target.value.replace(/\D/g, '')
+
     setValorCentavos(Number(apenasNumeros))
-    if (erros.valor) setErros((prev) => ({ ...prev, valor: '' }))
+
+    if (erros.valor) {
+      setErros((prev) => ({ ...prev, valor: '' }))
+    }
   }
 
   function handleSelecionarCliente(cliente) {
     setClienteSelecionado(cliente)
     setBuscaCliente('')
     setMostrarDropdown(false)
-    if (erros.cliente) setErros((prev) => ({ ...prev, cliente: '' }))
+
+    setErros((prev) => ({
+      ...prev,
+      cliente: '',
+      valor: '',
+    }))
+  }
+
+  function calcularLimiteDisponivel(cliente) {
+    if (!cliente) return 0
+
+    return Math.max(
+      0,
+      cliente.limiteMaximoCentavos - cliente.saldoAtualCentavos
+    )
   }
 
   async function handleSalvar(e) {
     e.preventDefault()
 
-    const novosErros = { cliente: '', valor: '', geral: '' }
+    const novosErros = {
+      cliente: '',
+      valor: '',
+      vencimento: '',
+      geral: '',
+    }
+
     let temErro = false
 
     if (!clienteSelecionado) {
@@ -151,10 +183,19 @@ export default function NewDebt() {
     if (valorCentavos <= 0) {
       novosErros.valor = 'Informe um valor maior que R$ 0,00.'
       temErro = true
+    } else if (clienteSelecionado) {
+      const limiteDisponivel = calcularLimiteDisponivel(clienteSelecionado)
+
+      if (valorCentavos > limiteDisponivel) {
+        novosErros.valor =
+          `O valor ultrapassa o limite disponível para este cliente. ` +
+          `Ele ainda pode dever ${formatarMoeda(limiteDisponivel)}.`
+        temErro = true
+      }
     }
 
     if (!dataVencimento) {
-      novosErros.geral = 'Informe a data de vencimento.'
+      novosErros.vencimento = 'Informe a data de vencimento.'
       temErro = true
     }
 
@@ -164,7 +205,12 @@ export default function NewDebt() {
     }
 
     setSalvando(true)
-    setErros({ cliente: '', valor: '', geral: '' })
+    setErros({
+      cliente: '',
+      valor: '',
+      vencimento: '',
+      geral: '',
+    })
 
     try {
       const {
@@ -196,6 +242,7 @@ export default function NewDebt() {
       navigate(`/customers/${clienteSelecionado.id}`)
     } catch (err) {
       console.error('Erro detalhado ao registrar fiado:', err)
+
       setErros((prev) => ({
         ...prev,
         geral: err?.message || 'Não foi possível salvar o fiado. Tente novamente.',
@@ -207,7 +254,6 @@ export default function NewDebt() {
 
   return (
     <div className="min-h-screen bg-slate-50 px-4 pt-4 pb-24 text-slate-900">
-      {/* Cabeçalho (.hd) igual ao protótipo */}
       <header className="mb-4 flex min-h-[44px] items-center justify-between gap-2">
         <button
           type="button"
@@ -216,22 +262,23 @@ export default function NewDebt() {
         >
           ← Voltar
         </button>
+
         <h1 className="text-[20px] font-extrabold text-blue-600">
           Novo Fiado
         </h1>
+
         <span className="w-[60px]" />
       </header>
 
-      {/* Card principal (.card) */}
       <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.05)]">
         <form noValidate onSubmit={handleSalvar}>
           {erros.geral && (
-            <div
+            <p
               role="alert"
-              className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-600"
+              className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm font-semibold text-red-600"
             >
               {erros.geral}
-            </div>
+            </p>
           )}
 
           {/* 1. Cliente */}
@@ -243,15 +290,29 @@ export default function NewDebt() {
           </label>
 
           {clienteSelecionado ? (
-            <div className="flex h-12 w-full items-center justify-between rounded-xl border-[1.5px] border-slate-300 bg-white px-3.5">
-              <div className="truncate text-base">
-                <b className="text-slate-900">{clienteSelecionado.name}</b>{' '}
-                <span className="text-[13px] text-slate-500">
-                  (Saldo atual:{' '}
-                  {formatarMoeda(Math.round(clienteSelecionado.saldoAtual * 100))}
-                  )
-                </span>
+            <div className="flex min-h-12 w-full items-center justify-between rounded-xl border-[1.5px] border-slate-300 bg-white px-3.5 py-2">
+              <div className="min-w-0 truncate text-base">
+                <b className="text-slate-900">
+                  {clienteSelecionado.name}
+                </b>
+
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-slate-500">
+                  <span>
+                    Saldo atual:{' '}
+                    <strong className="text-slate-700">
+                      {formatarMoeda(clienteSelecionado.saldoAtualCentavos)}
+                    </strong>
+                  </span>
+
+                  <span>
+                    Limite máximo:{' '}
+                    <strong className="text-blue-600">
+                      {formatarMoeda(clienteSelecionado.limiteMaximoCentavos)}
+                    </strong>
+                  </span>
+                </div>
               </div>
+
               <button
                 type="button"
                 onClick={() => setClienteSelecionado(null)}
@@ -271,8 +332,10 @@ export default function NewDebt() {
                 onChange={(e) => {
                   setBuscaCliente(e.target.value)
                   setMostrarDropdown(true)
-                  if (erros.cliente)
+
+                  if (erros.cliente) {
                     setErros((prev) => ({ ...prev, cliente: '' }))
+                  }
                 }}
                 placeholder={
                   carregandoClientes
@@ -280,13 +343,13 @@ export default function NewDebt() {
                     : '🔍  Buscar nome do cliente...'
                 }
                 autoComplete="off"
-                className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${erros.cliente
-                  ? 'border-red-600'
-                  : 'border-slate-300 focus:border-blue-600'
-                  }`}
+                className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none ${
+                  erros.cliente
+                    ? 'border-red-600'
+                    : 'border-slate-300 focus:border-blue-600'
+                }`}
               />
 
-              {/* Dropdown (.drop) igual ao protótipo */}
               {mostrarDropdown && (
                 <div className="mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white">
                   <div className="max-h-48 overflow-y-auto divide-y divide-slate-100">
@@ -302,12 +365,25 @@ export default function NewDebt() {
                           onClick={() => handleSelecionarCliente(cliente)}
                           className="block w-full cursor-pointer p-3.5 text-left text-[15px] text-slate-900 hover:bg-slate-50"
                         >
-                          {cliente.name}{' '}
-                          <span className="text-[13px] text-slate-500">
-                            (Saldo atual:{' '}
-                            {formatarMoeda(Math.round(cliente.saldoAtual * 100))}
-                            )
+                          <span className="font-semibold">
+                            {cliente.name}
                           </span>
+
+                          <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-slate-500">
+                            <span>
+                              Saldo atual:{' '}
+                              <strong className="text-slate-700">
+                                {formatarMoeda(cliente.saldoAtualCentavos)}
+                              </strong>
+                            </span>
+
+                            <span>
+                              Limite máximo:{' '}
+                              <strong className="text-blue-600">
+                                {formatarMoeda(cliente.limiteMaximoCentavos)}
+                              </strong>
+                            </span>
+                          </div>
                         </button>
                       ))
                     ) : (
@@ -317,7 +393,6 @@ export default function NewDebt() {
                     )}
                   </div>
 
-                  {/* Botão roxo (.nw) igual ao protótipo */}
                   <button
                     type="button"
                     onClick={() => navigate('/customers/new')}
@@ -331,42 +406,68 @@ export default function NewDebt() {
           )}
 
           {erros.cliente && (
-            <p role="alert" className="mt-1 text-sm text-red-600">
-              {erros.cliente}
-            </p>
+            <div
+              role="alert"
+              className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2"
+            >
+              <p className="text-sm font-semibold text-red-600">
+                {erros.cliente}
+              </p>
+            </div>
           )}
 
-          {/* 2. Valor (R$) */}
+          {/* Informação de limite disponível */}
+          {clienteSelecionado && (
+            <div className="mt-2 rounded-lg bg-blue-50 px-3 py-2">
+              <p className="text-xs text-blue-700">
+                Ainda pode dever:{' '}
+                <strong>
+                  {formatarMoeda(calcularLimiteDisponivel(clienteSelecionado))}
+                </strong>
+              </p>
+            </div>
+          )}
+
+          {/* 2. Valor */}
           <label
             htmlFor="amount"
             className="mt-3.5 mb-1.5 block text-sm font-semibold text-slate-900"
           >
             2. Valor (R$)
           </label>
+
           <input
             id="amount"
             type="text"
             inputMode="numeric"
             value={formatarMoeda(valorCentavos)}
             onChange={handleValorChange}
-            className={`h-16 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-[28px] font-extrabold tabular-nums text-slate-900 focus:outline-none ${erros.valor
-              ? 'border-red-600'
-              : 'border-slate-300 focus:border-blue-600'
-              }`}
+            className={`h-16 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-[28px] font-extrabold tabular-nums text-slate-900 focus:outline-none ${
+              erros.valor
+                ? 'border-red-600'
+                : 'border-slate-300 focus:border-blue-600'
+            }`}
           />
+
           {erros.valor && (
-            <p role="alert" className="mt-1 text-sm text-red-600">
-              {erros.valor}
-            </p>
+            <div
+              role="alert"
+              className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2"
+            >
+              <p className="text-sm font-semibold text-red-600">
+                {erros.valor}
+              </p>
+            </div>
           )}
 
-          {/* 3. Descrição (opcional) */}
+          {/* 3. Descrição */}
           <label
             htmlFor="description"
             className="mt-3.5 mb-1.5 block text-sm font-semibold text-slate-900"
           >
             3. Descrição (opcional)
           </label>
+
           <input
             id="description"
             type="text"
@@ -389,20 +490,37 @@ export default function NewDebt() {
             selected={
               dataVencimento ? parseISO(dataVencimento) : null
             }
-            onChange={(date) =>
-              setDataVencimento(
-                date ? format(date, 'yyyy-MM-dd') : ''
-              )
-            }
+            onChange={(date) => {
+              setDataVencimento(date ? format(date, 'yyyy-MM-dd') : '')
+
+              if (date && erros.vencimento) {
+                setErros((prev) => ({ ...prev, vencimento: '' }))
+              }
+            }}
             dateFormat="dd/MM/yyyy"
             locale={ptBR}
             placeholderText="DD/MM/AAAA"
             minDate={new Date()}
             wrapperClassName="w-full"
-            className="h-12 w-full rounded-xl border-[1.5px] border-slate-300 bg-white px-3.5 text-base focus:outline-none focus:border-blue-600"
+            className={`h-12 w-full rounded-xl border-[1.5px] bg-white px-3.5 text-base focus:outline-none ${
+              erros.vencimento
+                ? 'border-red-600'
+                : 'border-slate-300 focus:border-blue-600'
+            }`}
           />
 
-          {/* Botão vermelho CONFIRMAR FIADO igual ao protótipo */}
+          {erros.vencimento && (
+            <div
+              role="alert"
+              className="mt-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2"
+            >
+              <p className="text-sm font-semibold text-red-600">
+                {erros.vencimento}
+              </p>
+            </div>
+          )}
+
+          {/* Botão confirmar */}
           <button
             type="submit"
             disabled={salvando}
