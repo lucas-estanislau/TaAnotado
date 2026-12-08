@@ -3,28 +3,29 @@ import { Link } from 'react-router-dom'
 import { ChevronLeft, ChevronRight, History } from 'lucide-react'
 import {
   getTotalReceivable,
-  getMonthlyMetrics,
+  getPeriodMetrics,
+  getPeriodRangeSaoPaulo,
 } from '../services/metricsService'
 
+const GRANULARIDADES = [
+  { id: 'day', label: 'Dia', sufixo: 'no Dia', anterior: 'no dia anterior' },
+  { id: 'week', label: 'Semana', sufixo: 'na Semana', anterior: 'na semana anterior' },
+  { id: 'month', label: 'Mês', sufixo: 'no Mês', anterior: 'no mês anterior' },
+]
+
 export default function Metrics() {
-  const [monthOffset, setMonthOffset] = useState(0)
+  const [granularity, setGranularity] = useState('month')
+  const [offset, setOffset] = useState(0)
   const [totalReceivable, setTotalReceivable] = useState(0)
-  const [dadosMes, setDadosMes] = useState({
+  const [dadosPeriodo, setDadosPeriodo] = useState({
     lancado: 0,
     recebido: 0,
   })
-  const [dadosMesAnterior, setDadosMesAnterior] = useState({
+  const [dadosPeriodoAnterior, setDadosPeriodoAnterior] = useState({
     lancado: 0,
     recebido: 0,
   })
   const [loading, setLoading] = useState(true)
-
-  const hoje = new Date()
-  const mesSelecionado = new Date(
-    hoje.getFullYear(),
-    hoje.getMonth() + monthOffset,
-    1
-  )
 
   useEffect(() => {
     let ativo = true
@@ -48,22 +49,21 @@ export default function Metrics() {
   useEffect(() => {
     let ativo = true
 
-    async function carregarMetricasMes() {
+    async function carregarMetricasPeriodo() {
       setLoading(true)
 
-      const base = new Date()
-      const alvo = new Date(base.getFullYear(), base.getMonth() + monthOffset, 1)
-      const anterior = new Date(alvo.getFullYear(), alvo.getMonth() - 1, 1)
+      const atualRange = getPeriodRangeSaoPaulo(granularity, offset)
+      const anteriorRange = getPeriodRangeSaoPaulo(granularity, offset - 1)
 
       try {
         const [metricas, metricasAnteriores] = await Promise.all([
-          getMonthlyMetrics(alvo.getFullYear(), alvo.getMonth() + 1),
-          getMonthlyMetrics(anterior.getFullYear(), anterior.getMonth() + 1),
+          getPeriodMetrics(atualRange.inicioIso, atualRange.fimIso),
+          getPeriodMetrics(anteriorRange.inicioIso, anteriorRange.fimIso),
         ])
 
         if (ativo) {
-          setDadosMes(metricas)
-          setDadosMesAnterior(metricasAnteriores)
+          setDadosPeriodo(metricas)
+          setDadosPeriodoAnterior(metricasAnteriores)
         }
       } catch (error) {
         console.error('Erro ao carregar métricas:', error)
@@ -72,12 +72,12 @@ export default function Metrics() {
       }
     }
 
-    carregarMetricasMes()
+    carregarMetricasPeriodo()
 
     return () => {
       ativo = false
     }
-  }, [monthOffset])
+  }, [granularity, offset])
 
   const formatBRL = (valor) =>
     valor.toLocaleString('pt-BR', {
@@ -85,23 +85,28 @@ export default function Metrics() {
       currency: 'BRL',
     })
 
+  const configGranularidade =
+    GRANULARIDADES.find(g => g.id === granularity) || GRANULARIDADES[2]
+
   const formatarVariacao = (atual, anterior) => {
     if (anterior === 0) {
       return atual === 0
-        ? 'Sem movimentação no mês anterior'
-        : 'Novo movimento em relação ao mês anterior'
+        ? `Sem movimentação ${configGranularidade.anterior}`
+        : `Novo movimento em relação ${granularity === 'week' ? 'à semana anterior' : granularity === 'day' ? 'ao dia anterior' : 'ao mês anterior'}`
     }
 
     const variacao = ((atual - anterior) / anterior) * 100
     const sinal = variacao > 0 ? '+' : ''
 
-    return `${sinal}${variacao.toFixed(1).replace('.', ',')}% em relação ao mês anterior`
+    return `${sinal}${variacao.toFixed(1).replace('.', ',')}% em relação ${granularity === 'week' ? 'à semana anterior' : granularity === 'day' ? 'ao dia anterior' : 'ao mês anterior'}`
   }
 
-  const labelMes = mesSelecionado.toLocaleDateString('pt-BR', {
-    month: 'long',
-    year: 'numeric',
-  })
+  const { label: labelPeriodo } = getPeriodRangeSaoPaulo(granularity, offset)
+
+  function handleTrocarGranularidade(nova) {
+    setGranularity(nova)
+    setOffset(0)
+  }
 
   return (
     <div>
@@ -112,26 +117,45 @@ export default function Metrics() {
       </header>
 
       <div className="p-4 space-y-4">
-        {/* Seletor de mês */}
+        {/* Seletor Dia / Semana / Mês */}
+        <div className="bg-slate-100 rounded-xl p-1 grid grid-cols-3 gap-1">
+          {GRANULARIDADES.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleTrocarGranularidade(item.id)}
+              className={`h-9 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                granularity === item.id
+                  ? 'bg-white text-blue-600 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {/* Navegador de período */}
         <div className="bg-white rounded-xl border border-slate-200 p-2 flex items-center justify-between shadow-xs">
           <button
             type="button"
-            disabled={monthOffset <= -11}
-            onClick={() => setMonthOffset(o => Math.max(-11, o - 1))}
-            className="p-2 text-blue-600 disabled:text-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+            onClick={() => setOffset(o => o - 1)}
+            aria-label="Período anterior"
+            className="p-2 text-blue-600 rounded-lg hover:bg-slate-50 cursor-pointer"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
 
-          <span className="font-bold text-sm text-blue-600 capitalize">
-            {labelMes}
+          <span className="font-bold text-sm text-blue-600 capitalize text-center">
+            {labelPeriodo}
           </span>
 
           <button
             type="button"
-            disabled={monthOffset >= 0}
-            onClick={() => setMonthOffset(o => Math.min(0, o + 1))}
-            className="p-2 text-blue-600 disabled:text-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer"
+            disabled={offset >= 0}
+            onClick={() => setOffset(o => Math.min(0, o + 1))}
+            aria-label="Próximo período"
+            className="p-2 text-blue-600 disabled:text-slate-300 rounded-lg hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
@@ -146,17 +170,17 @@ export default function Metrics() {
             {/* Total recebido */}
             <div className="bg-white rounded-xl border-l-4 border-l-emerald-600 border border-slate-200 p-4 shadow-xs">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Total Recebido no Mês
+                Total Recebido {configGranularidade.sufixo}
               </p>
 
               <p className="text-2xl font-bold text-emerald-600 mt-1 tabular-nums">
-                {formatBRL(dadosMes.recebido)}
+                {formatBRL(dadosPeriodo.recebido)}
               </p>
 
               <span className="inline-block mt-2 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
                 {formatarVariacao(
-                  dadosMes.recebido,
-                  dadosMesAnterior.recebido
+                  dadosPeriodo.recebido,
+                  dadosPeriodoAnterior.recebido
                 )}
               </span>
             </div>
@@ -164,17 +188,17 @@ export default function Metrics() {
             {/* Total lançado */}
             <div className="bg-white rounded-xl border-l-4 border-l-blue-600 border border-slate-200 p-4 shadow-xs">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Total Lançado (Fiado no Mês)
+                Total Lançado (Fiado {configGranularidade.sufixo})
               </p>
 
               <p className="text-2xl font-bold text-blue-600 mt-1 tabular-nums">
-                {formatBRL(dadosMes.lancado)}
+                {formatBRL(dadosPeriodo.lancado)}
               </p>
 
               <span className="inline-block mt-2 px-2 py-0.5 rounded-full bg-blue-100 text-slate-700 text-[11px] font-bold">
                 {formatarVariacao(
-                  dadosMes.lancado,
-                  dadosMesAnterior.lancado
+                  dadosPeriodo.lancado,
+                  dadosPeriodoAnterior.lancado
                 )}
               </span>
             </div>
